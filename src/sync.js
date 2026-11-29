@@ -14,6 +14,7 @@
 const SYNC = {
   on: false,          // 這次登入有沒有成功 pull 過
   pending: 0,         // 本機有、雲端還沒有帳號的人數
+  toDelete: new Set(), // 使用者明確移除、要一併從雲端刪掉的 profiles id
   state: 'idle',      // 'idle' | 'pulling' | 'pushing' | 'ok' | 'error'
   msg: '',
   at: 0,              // 上次同步成功的時間
@@ -268,14 +269,16 @@ SYNC.push = async function () {
     }
     if (upd.length) { const r = await c.from('profiles').upsert(upd); if (r.error) throw new Error('人員：' + r.error.message); }
 
-    /* 本機移除的人也要從雲端刪掉，否則下一次 pull 又整批長回來。
-       auth 帳號留著不動 —— 刪 auth 使用者要 service_role，得走 Edge
-       Function；profiles 刪掉之後那個帳號已經登不進系統（登入會查不到
-       profile 而被擋下），資料也不再出現。 */
-    const goneNos = prev.users.filter(a => a._uuid && !now.users.some(b => b.id === a.id)).map(a => a._uuid);
-    if (goneNos.length) {
-      const r = await c.from('profiles').delete().in('id', goneNos);
+    /* 刪除 profiles 只認「使用者明確按了移除」這件事。
+       ⚠️ 原本是拿快照比對推斷誰不見了就刪 —— 那太危險：本機資料只要
+          暫時不完整（pull 進行到一半、重整、匯入中斷），就會把還在的
+          真人從雲端刪掉。實際上就誤刪過院長自己的 profiles 列，導致
+          後台整個鎖死。寧可留下孤兒資料，也不要自動刪人。 */
+    if (SYNC.toDelete && SYNC.toDelete.size) {
+      const ids = [...SYNC.toDelete];
+      const r = await c.from('profiles').delete().in('id', ids);
       if (r.error) throw new Error('移除人員：' + r.error.message);
+      SYNC.toDelete.clear();
     }
 
     /* 營業員課程 */

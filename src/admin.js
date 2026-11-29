@@ -101,7 +101,7 @@ CHG.uCo = async el => { const u = U(el); if (u.isLeader && !(await askConfirm(`$
 CHG.uGrp = el => { const u = U(el); u.leaderId = el.value || null; save(); toast(el.value ? `已分到 ${IX.u.get(el.value).groupName}` : '已設為未分組'); };
 ACT.resetPw = el => { const u = U(el); modal('重設密碼', `<form data-form="rpw" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}（${esc(u.id)}）</p><label class="f">新密碼<input name="pw" id="rpwI" required minlength="4" value="1234"></label><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">重設</button></div></form>`); };
 FORMS.rpw = f => { IX.u.get(f.id.value).pw = f.pw.value; save(); closeModal(); toast('已重設密碼，請轉告本人'); };
-ACT.delUser = async el => { const u = U(el); const n = (IX.byUser.get(u.id) || []).length; if (await askConfirm(`移除 ${esc(u.name)}（${esc(u.id)}）？${n ? `他的 ${n} 件案件與排班也會一起刪除，` : ''}這個動作無法復原。`, '移除')) { if (u.isLeader) dropLeader(u); DB.users = DB.users.filter(x => x !== u); DB.listings = DB.listings.filter(l => l.uid !== u.id); DB.shifts = DB.shifts.filter(s => s.uid !== u.id); save(); render(); toast('已移除'); } };
+ACT.delUser = async el => { const u = U(el); const n = (IX.byUser.get(u.id) || []).length; if (await askConfirm(`移除 ${esc(u.name)}（${esc(u.id)}）？${n ? `他的 ${n} 件案件與排班也會一起刪除，` : ''}這個動作無法復原。`, '移除')) { if (u._uuid) SYNC.toDelete.add(u._uuid); if (u.isLeader) dropLeader(u); DB.users = DB.users.filter(x => x !== u); DB.listings = DB.listings.filter(l => l.uid !== u.id); DB.shifts = DB.shifts.filter(s => s.uid !== u.id); save(); render(); toast('已移除'); } };
 function nextId(role, co) {
   if (role === 'student') { const n = co.replace('c', ''); const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(n + '-')).map(u => Number(u.id.split('-')[1]) || 0)); return `${n}-${String(max + 1).padStart(3, '0')}`; }
   const p = { dean: 'A', secretary: 'S', ta: 'T', guardian: 'G', legal: 'L' }[role]; const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(p) && /^\D\d+$/.test(u.id)).map(u => Number(u.id.slice(1)))); return p + String(max + 1).padStart(3, '0');
@@ -302,6 +302,8 @@ ACT.delSel = async () => {
   const ns = DB.shifts.filter(x => ids.includes(x.uid)).length;
   if (!(await askConfirm(`移除這 <b>${ids.length}</b> 位？${nl || ns ? `<br>他們的 ${nl ? `<b>${nl}</b> 件案件` : ''}${nl && ns ? '與' : ''}${ns ? `<b>${ns}</b> 筆排班` : ''}也會一起刪除。` : ''}<br>這個動作無法復原。`, '移除'))) return;
   const set = new Set(ids);
+  // 明確登記要從雲端刪掉的人 —— 同步端只認這份名單，不再自己推斷
+  DB.users.filter(u => set.has(u.id) && u._uuid).forEach(u => SYNC.toDelete.add(u._uuid));
   DB.users.filter(u => set.has(u.id) && u.isLeader).forEach(dropLeader);
   DB.users = DB.users.filter(u => !set.has(u.id));
   DB.listings = DB.listings.filter(l => !set.has(l.uid));
