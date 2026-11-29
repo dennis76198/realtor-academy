@@ -948,6 +948,16 @@ function save() {
   }, 200);
 }
 function resetDemo() { try { localStorage.removeItem(KEY); } catch (e) { /* */ } try { FS.clear(); THUMB.clear(); } catch (e) { /* */ } DB = migrate(seed()); reindex(); }
+/* 清空示範資料。注意不能只是 removeItem —— load() 讀不到東西就會重跑 seed()，
+   示範名單會原封不動長回來。要寫入一份空的但合法（v:1）的資料才擋得住。
+   settings 是院長設定的排班時段等組態，不是假資料，所以保留。 */
+function clearAll() {
+  const keep = DB.settings || {};
+  try { FS.clear(); THUMB.clear(); } catch (e) { /* */ }
+  DB = migrate({ v: 1, cohorts: [], users: [], listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: keep, library: [], groupPlan: {} });
+  reindex();
+  try { localStorage.setItem(KEY, JSON.stringify(DB)); localStorage.removeItem(KEY + '-me'); } catch (e) { /* */ }
+}
 
 /* ========== 統計 ========== */
 function blank() { return { cases: 0, posts: 0, views: 0, buyers: 0, shows: 0, hot: 0, warm: 0, cold: 0, offers: 0, deals: 0, dealAmt: 0 }; }
@@ -2302,6 +2312,15 @@ ACT.delCo = async el => {
   save(); render(); toast(`已刪除「${c.name}」`);
 };
 
+ACT.clearAll = async () => {
+  const n = DB.users.length, nl = DB.listings.length;
+  if (!(await askConfirm(`清空示範資料？<br>目前的 <b>${n}</b> 位人員、<b>${nl}</b> 件案件，以及所有貼文、排班、課程與教材都會刪除。<br>排班時段等設定會保留。<br>這個動作無法復原 —— 想留底的話先按「下載 JSON」。`, '清空'))) return;
+  clearAll();
+  await AUTH.signOut();
+  ME = null; UI.menu = false; location.hash = '';
+  render(); toast('已清空，請重新登入');
+};
+
 const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];
 function coForm(c) { const n = DB.cohorts.length + 1; return `<form data-form="co" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(c?.id || '')}"><div class="grid2"><label class="f full">名稱<input name="name" id="coN" required value="${esc(c?.name || `第${CN_NUM[n] || n}梯`)}"></label><label class="f">開訓日<input type="date" name="start" required value="${esc(c?.start || TODAY_S)}"></label><label class="f">結訓日<input type="date" name="end" required value="${esc(c?.end || ymd(addDays(TODAY, 63)))}"></label></div><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">儲存</button></div></form>`; }
 ACT.addCo = () => modal('新增梯次', coForm(null));
@@ -2333,7 +2352,8 @@ function adPerm() {
 }
 function adData() {
   return `<div class="grid2" style="align-items:start"><div class="card"><b>重設示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把所有資料還原成一開始的範例（這台瀏覽器裡的修改會清掉）。</p><button class="btn danger" data-act="resetDemo">重設示範資料</button></div>
-   <div class="card"><b>匯出全部資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">下載目前所有資料（JSON），之後搬到正式平台時可以直接匯入。</p><button class="btn" data-act="exportJson">${ico('down')}下載 JSON</button></div></div>`;
+   <div class="card"><b>匯出全部資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">下載目前所有資料（JSON），之後搬到正式平台時可以直接匯入。</p><button class="btn" data-act="exportJson">${ico('down')}下載 JSON</button></div>
+   <div class="card" style="border-color:var(--hot)"><b>清空示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把範例的學員、案件、貼文、排班、課程全部刪掉，留下一個乾淨的系統，再用 Excel 匯入真實名單。排班時段等設定會保留。<br><b class="t-hot">清空後會自動登出。</b></p><button class="btn danger" data-act="clearAll">清空示範資料</button></div></div>`;
 }
 ACT.resetDemo = async () => { if (await askConfirm('把所有資料還原成範例？這台瀏覽器裡的修改都會清掉。', '重設')) { const id = ME.id; resetDemo(); ME = IX.u.get(id) || IX.u.get('A001'); UI.rv = UI.rp = UI.bl = UI.bd = null; render(); toast('已重設示範資料'); } };
 ACT.exportJson = () => saveText(`房仲實戰學院_資料_${TODAY_S}.json`, JSON.stringify(DB, null, 1));
