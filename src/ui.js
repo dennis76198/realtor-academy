@@ -107,7 +107,7 @@ function shell(inner, r) {
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
     <div class="proto">${MODE === 'live'
-      ? `☁️ 雲端模式・${esc(ME.id)}：身分已通過雲端驗證。`
+      ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>人員、梯次、人事檢核、營業員課程已全院共用；案件與排班仍只存這台。</small>`
       : '原型示範版：資料為範例，只存在這台瀏覽器。'}</div></nav>
     <main id="main">${inner}</main></div>`;
 }
@@ -174,7 +174,7 @@ FORMS.login = async f => {
 
 /* 線上模式登入成功：把 profiles 那一列接成畫面在用的 user 物件。
    資料本身還在逐模組搬，所以先沿用本機那份；身分已經是真的了。 */
-function loginLive(p) {
+async function loginLive(p) {
   const u = profileToUser(p);
   const local = IX.u.get(u.id);
   if (local) { Object.assign(local, u); ME = local; }
@@ -183,6 +183,14 @@ function loginLive(p) {
   try { localStorage.setItem(KEY + '-me', u.id); } catch (e) { /* */ }
   if (location.hash.slice(1) && route() !== location.hash.slice(1)) location.hash = 'home';
   render();
+
+  // 把雲端那份灌進來蓋掉本機快取，這樣全院看到的才是同一份
+  if (await SYNC.pull()) {
+    const mine = IX.u.get(u.id);
+    if (mine) ME = mine;
+    SYNC.watch();
+    render();
+  }
 }
 ACT.loginAs = el => { closeModal(); loginAs(el.dataset.id); };
 ACT.logout = async () => {

@@ -331,6 +331,8 @@ function save() {
   saveT = setTimeout(() => {
     try { localStorage.setItem(KEY, JSON.stringify(DB)); storeOk = true; }
     catch (e) { if (storeOk) toast('這台瀏覽器的空間不足，這次修改只保留到關閉頁面'); storeOk = false; }
+    // 雲端模式下，本機只是快取，真正的來源是 Supabase
+    try { SYNC.schedule(); } catch (e) { /* 離線就只留本機 */ }
   }, 200);
 }
 function resetDemo() { try { localStorage.removeItem(KEY); } catch (e) { /* */ } try { FS.clear(); THUMB.clear(); } catch (e) { /* */ } DB = migrate(seed()); reindex(); }

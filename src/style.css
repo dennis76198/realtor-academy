@@ -486,3 +486,7 @@ a.lname{color:var(--slate)}
 /* ── 營業員課程報名 ── */
 .lic-on{border-color:var(--ok)}
 .tag.ok{background:var(--okbg);color:var(--ok)}
+
+.synctag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--mute)}
+.synctag.ok{color:var(--ok);border-color:var(--ok)}
+.synctag.hot{color:var(--hot);border-color:var(--hot);font-weight:700}
