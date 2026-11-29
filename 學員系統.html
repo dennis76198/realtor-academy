@@ -2007,9 +2007,19 @@ FORMS.case = f => {
     channels: fd.getAll('ch'), posts: Math.max(1, Number(fd.get('posts')) || 1), url: safeUrl(fd.get('url').trim()), text: fd.get('text')
   };
   if (!d.channels.length) return toast('請至少勾選一個發文平台');
+  const lid = id || uid('L');
   if (id) Object.assign(IX.l.get(id), d);
-  else DB.listings.push({ id: uid('L'), uid: ME.id, cohort: ME.cohort, stats: {}, clients: [], deal: null, closed: null, feedback: [], review: null, ...d });
-  UI.caseWeek = d.week; save(); closeModal(); render(); toast(id ? '案件已更新' : '已新增案件，記得回報本週數據');
+  else DB.listings.push({ id: lid, uid: ME.id, cohort: ME.cohort, stats: {}, clients: [], deal: null, closed: null, feedback: [], review: null, ...d });
+  UI.caseWeek = d.week; save(); closeModal(); render();
+  toast(id ? '案件已更新' : '已新增案件，接著填下面的瀏覽、買方、帶看');
+  /* 新增完直接捲到那張卡片、游標停在「瀏覽數」。
+     買方與帶看是在卡片上填的，不是在新增表單裡 —— 不帶過去的話使用者
+     會以為系統沒有這些欄位。 */
+  if (!id) setTimeout(() => {
+    const card = document.getElementById('L-' + lid);
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById('st-' + lid + '-v')?.focus();
+  }, 60);
 };
 
 /* ========== 案件回饋（院長、秘書、助教） ========== */
