@@ -491,3 +491,5 @@ a.lname{color:var(--slate)}
 .synctag.ok{color:var(--ok);border-color:var(--ok)}
 .synctag.hot{color:var(--hot);border-color:var(--hot);font-weight:700}
 .syncerr{margin-top:6px;padding:6px 8px;border:1px solid var(--hot);border-radius:6px;background:var(--redbg);color:var(--hot);font-size:11px;line-height:1.45;word-break:break-word}
+.chip.ghost{opacity:.75;border-style:dashed}
+.chip.ghost:hover{opacity:1;border-style:solid}

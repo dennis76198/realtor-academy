@@ -47,7 +47,7 @@ V.cases = () => {
   const labs = weeks.map(w => md(w));
   const tl = i => wkLabel(weeks[i]);
   return ph('我的案件', '每週把發出去的案件貼上來，回報瀏覽、買方、帶看與客戶溫度，院長和助教會在這裡給你回饋。', '<button class="btn pri" data-act="newCase">＋ 新增本週案件</button>')
-    + chips(weeks.map(w => [w, wkLabel(w), w === CUR_WEEK ? '本週' : '']), wk, 'caseWeek')
+    + weekChips(weeks, wk, 'caseWeek')
     + `<div id="sum">${sumBar(a)}</div>`
     + `<div class="charts" style="margin-top:18px"><div class="chart"><h4>每週發案 <span class="mute">件</span></h4>${vbars(ser('cases'), labs, ci, '件', tl)}</div><div class="chart"><h4>每週帶看 <span class="mute">組</span></h4>${vbars(ser('shows'), labs, ci, '組', tl)}</div><div class="chart"><h4>客戶溫度 <span class="mute">當週新登記</span></h4>${stackTemps(weeks.slice(-5).map(w => ({ label: md(w), ...aggr(mine, w) })))}</div></div>`
     + `<h3 class="h3">這週新發的案件 <span class="mute">${fresh.length} 件</span></h3>${fresh.map(l => caseCard(l, wk, true)).join('') || `<div class="empty">${wk === CUR_WEEK ? '這週還沒有發案。發出去之後按「新增本週案件」把它貼上來。' : '這週沒有新發的案件'}</div>`}`

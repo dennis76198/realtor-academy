@@ -45,6 +45,27 @@ function figs(rows) {
   return `<div class="figs${rows.length === 8 ? ' f8' : ''}">${rows.map(([l, a, b, unit]) => `<div class="fig"><div class="fl">${l}</div><div class="fv">${nf(a)}<small>${unit || ''}</small></div><div class="fd">${b == null ? '&nbsp;' : dlt(a, b) + ' 比上週'}</div></div>`).join('')}</div>`;
 }
 function ph(title, sub, acts = '') { return `<div class="ph"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`; }
+/* 週次籤：由近到遠，預設只露最近 4 週，其餘收起來。
+   八個並排太長，而且最常點的「本週」被擠到最右邊，很違反直覺。
+   目前選中的那一週一定會顯示，即使它在收起來的範圍裡。 */
+function weekChips(weeks, cur, act, show = 4) {
+  const ordered = weeks.slice().reverse();            // 近 → 遠
+  const open = !!UI.wkOpen;
+  const head = ordered.slice(0, show);
+  const rest = ordered.slice(show);
+  const curHidden = rest.includes(cur);
+  const vis = open ? ordered : (curHidden ? head.concat([cur]) : head);
+  const label = w => [w, wkLabel(w), w === CUR_WEEK ? '本週' : ''];
+  const more = rest.length
+    ? `<button class="chip ghost" data-act="wkMore">${open ? '收起' : `更早 ${rest.length} 週`}</button>`
+    : '';
+  return `<div class="chips" role="tablist">${vis.map(w => {
+    const [v, l, sm] = label(w);
+    return `<button class="chip${v === cur ? ' on' : ''}" data-act="${act}" data-v="${esc(v)}" role="tab" aria-selected="${v === cur}">${esc(l)}${sm ? `<small>${esc(sm)}</small>` : ''}</button>`;
+  }).join('')}${more}</div>`;
+}
+ACT.wkMore = () => { UI.wkOpen = !UI.wkOpen; render(); };
+
 function chips(list, cur, act) { return `<div class="chips" role="tablist">${list.map(([v, l, s]) => `<button class="chip${v === cur ? ' on' : ''}" data-act="${act}" data-v="${esc(v)}" role="tab" aria-selected="${v === cur}">${esc(l)}${s ? `<small>${esc(s)}</small>` : ''}</button>`).join('')}</div>`; }
 function vbars(vals, labels, curIdx, unit, title) {
   const max = Math.max(1, ...vals);

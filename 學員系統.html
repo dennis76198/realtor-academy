@@ -504,6 +504,8 @@ a.lname{color:var(--slate)}
 .synctag.ok{color:var(--ok);border-color:var(--ok)}
 .synctag.hot{color:var(--hot);border-color:var(--hot);font-weight:700}
 .syncerr{margin-top:6px;padding:6px 8px;border:1px solid var(--hot);border-radius:6px;background:var(--redbg);color:var(--hot);font-size:11px;line-height:1.45;word-break:break-word}
+.chip.ghost{opacity:.75;border-style:dashed}
+.chip.ghost:hover{opacity:1;border-style:solid}
 
 </style>
 </head>
@@ -1531,6 +1533,27 @@ function figs(rows) {
   return `<div class="figs${rows.length === 8 ? ' f8' : ''}">${rows.map(([l, a, b, unit]) => `<div class="fig"><div class="fl">${l}</div><div class="fv">${nf(a)}<small>${unit || ''}</small></div><div class="fd">${b == null ? '&nbsp;' : dlt(a, b) + ' 比上週'}</div></div>`).join('')}</div>`;
 }
 function ph(title, sub, acts = '') { return `<div class="ph"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`; }
+/* 週次籤：由近到遠，預設只露最近 4 週，其餘收起來。
+   八個並排太長，而且最常點的「本週」被擠到最右邊，很違反直覺。
+   目前選中的那一週一定會顯示，即使它在收起來的範圍裡。 */
+function weekChips(weeks, cur, act, show = 4) {
+  const ordered = weeks.slice().reverse();            // 近 → 遠
+  const open = !!UI.wkOpen;
+  const head = ordered.slice(0, show);
+  const rest = ordered.slice(show);
+  const curHidden = rest.includes(cur);
+  const vis = open ? ordered : (curHidden ? head.concat([cur]) : head);
+  const label = w => [w, wkLabel(w), w === CUR_WEEK ? '本週' : ''];
+  const more = rest.length
+    ? `<button class="chip ghost" data-act="wkMore">${open ? '收起' : `更早 ${rest.length} 週`}</button>`
+    : '';
+  return `<div class="chips" role="tablist">${vis.map(w => {
+    const [v, l, sm] = label(w);
+    return `<button class="chip${v === cur ? ' on' : ''}" data-act="${act}" data-v="${esc(v)}" role="tab" aria-selected="${v === cur}">${esc(l)}${sm ? `<small>${esc(sm)}</small>` : ''}</button>`;
+  }).join('')}${more}</div>`;
+}
+ACT.wkMore = () => { UI.wkOpen = !UI.wkOpen; render(); };
+
 function chips(list, cur, act) { return `<div class="chips" role="tablist">${list.map(([v, l, s]) => `<button class="chip${v === cur ? ' on' : ''}" data-act="${act}" data-v="${esc(v)}" role="tab" aria-selected="${v === cur}">${esc(l)}${s ? `<small>${esc(s)}</small>` : ''}</button>`).join('')}</div>`; }
 function vbars(vals, labels, curIdx, unit, title) {
   const max = Math.max(1, ...vals);
@@ -1934,7 +1957,7 @@ V.cases = () => {
   const labs = weeks.map(w => md(w));
   const tl = i => wkLabel(weeks[i]);
   return ph('我的案件', '每週把發出去的案件貼上來，回報瀏覽、買方、帶看與客戶溫度，院長和助教會在這裡給你回饋。', '<button class="btn pri" data-act="newCase">＋ 新增本週案件</button>')
-    + chips(weeks.map(w => [w, wkLabel(w), w === CUR_WEEK ? '本週' : '']), wk, 'caseWeek')
+    + weekChips(weeks, wk, 'caseWeek')
     + `<div id="sum">${sumBar(a)}</div>`
     + `<div class="charts" style="margin-top:18px"><div class="chart"><h4>每週發案 <span class="mute">件</span></h4>${vbars(ser('cases'), labs, ci, '件', tl)}</div><div class="chart"><h4>每週帶看 <span class="mute">組</span></h4>${vbars(ser('shows'), labs, ci, '組', tl)}</div><div class="chart"><h4>客戶溫度 <span class="mute">當週新登記</span></h4>${stackTemps(weeks.slice(-5).map(w => ({ label: md(w), ...aggr(mine, w) })))}</div></div>`
     + `<h3 class="h3">這週新發的案件 <span class="mute">${fresh.length} 件</span></h3>${fresh.map(l => caseCard(l, wk, true)).join('') || `<div class="empty">${wk === CUR_WEEK ? '這週還沒有發案。發出去之後按「新增本週案件」把它貼上來。' : '這週沒有新發的案件'}</div>`}`
