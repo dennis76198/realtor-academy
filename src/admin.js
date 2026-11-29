@@ -28,10 +28,19 @@ function adPeople() {
   if (F.co) us = us.filter(u => u.cohort === F.co);
   if (F.q.trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
   us.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (a.cohort || '').localeCompare(b.cohort || '') || a.id.localeCompare(b.id));
+  UI.selU = UI.selU || new Set();
+  const selectable = us.filter(u => can(ME, 'editUser', u) && u.id !== ME.id);
+  const selN = selectable.filter(u => UI.selU.has(u.id)).length;
+  const dupes = (() => { const seen = new Set(), d = new Set(); DB.users.forEach(u => { if (seen.has(u.id)) d.add(u.id); seen.add(u.id); }); return d; })();
+  const selBar = (selN || dupes.size) ? `<div class="row" style="gap:8px;align-items:center;margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)">
+     ${selN ? `<b>已選 ${selN} 人</b><button class="btn sm ghost danger" data-act="delSel">批次移除</button><button class="btn sm ghost" data-act="selNone">取消選取</button>` : ''}
+     ${dupes.size ? `<span class="t-hot" style="font-size:14px;margin-left:auto">偵測到 ${dupes.size} 個重複編號</span><button class="btn sm" data-act="dedupe">清掉重複的列</button>` : ''}
+   </div>` : '';
+
   const row = u => {
     const ed = can(ME, 'editUser', u), dis = ed ? '' : ' disabled', st = isStu(u);
     const roles = ROLE_ORDER.filter(r => r !== 'dean' || can(ME, 'setDean'));
-    return `<tr><td class="nw"><b>${esc(u.id)}</b></td><td class="nw">${esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
+    return `<tr><td class="hr-cell">${ed && u.id !== ME.id ? `<label class="hr-box"><input type="checkbox" data-chg="selUser" data-id="${esc(u.id)}"${UI.selU?.has(u.id) ? ' checked' : ''}><span></span></label>` : ''}</td><td class="nw"><b>${esc(u.id)}</b></td><td class="nw">${esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
      <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
      <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? esc(u.groupName) : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
      <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
@@ -43,7 +52,8 @@ function adPeople() {
     <select id="adRole" data-chg="adF" data-k="role" aria-label="身分">${opt('', '全部身分', F.role)}${ROLE_ORDER.map(r => opt(r, ROLES[r].n, F.role)).join('')}${opt('leader', '組長', F.role)}</select>
     <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
    <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
-   <div class="scroll"><table class="tbl mid"><thead><tr><th>編號</th><th>姓名</th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
+   ${selBar}
+   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th>姓名</th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
 }
 CHG.adF = el => { UI.adF[el.dataset.k] = el.value; render(); };
 let adT = 0;
@@ -269,6 +279,47 @@ ACT.mkAccounts = async () => {
 ACT.mkCopy = () => {
   const rows = UI.impDone || [];
   copyText('編號\t姓名\t登入用 email\t初始密碼\n' + rows.map(x => [x[0], x[1], x[3], x[5]].join('\t')).join('\n'));
+};
+
+/* ---- 批次選取與移除 ---- */
+CHG.selUser = el => { const id = el.dataset.id; UI.selU = UI.selU || new Set(); el.checked ? UI.selU.add(id) : UI.selU.delete(id); rerender(); };
+CHG.selAll = el => {
+  UI.selU = UI.selU || new Set();
+  const F = UI.adF || {};
+  let us = DB.users.slice();
+  if (F.role === 'leader') us = us.filter(u => u.isLeader); else if (F.role) us = us.filter(u => u.role === F.role);
+  if (F.co) us = us.filter(u => u.cohort === F.co);
+  if ((F.q || '').trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
+  us.filter(u => can(ME, 'editUser', u) && u.id !== ME.id).forEach(u => el.checked ? UI.selU.add(u.id) : UI.selU.delete(u.id));
+  render();
+};
+ACT.selNone = () => { UI.selU = new Set(); render(); };
+
+ACT.delSel = async () => {
+  const ids = [...(UI.selU || [])].filter(id => id !== ME.id);
+  if (!ids.length) return toast('沒有選取任何人');
+  const nl = DB.listings.filter(l => ids.includes(l.uid)).length;
+  const ns = DB.shifts.filter(x => ids.includes(x.uid)).length;
+  if (!(await askConfirm(`移除這 <b>${ids.length}</b> 位？${nl || ns ? `<br>他們的 ${nl ? `<b>${nl}</b> 件案件` : ''}${nl && ns ? '與' : ''}${ns ? `<b>${ns}</b> 筆排班` : ''}也會一起刪除。` : ''}<br>這個動作無法復原。`, '移除'))) return;
+  const set = new Set(ids);
+  DB.users.filter(u => set.has(u.id) && u.isLeader).forEach(dropLeader);
+  DB.users = DB.users.filter(u => !set.has(u.id));
+  DB.listings = DB.listings.filter(l => !set.has(l.uid));
+  DB.shifts = DB.shifts.filter(x => !set.has(x.uid));
+  UI.selU = new Set();
+  save(); render(); toast(`已移除 ${ids.length} 人`);
+};
+
+/* 同一個編號出現好幾列：留第一列（雲端那份優先），其餘丟掉。 */
+ACT.dedupe = async () => {
+  const seen = new Set(), dup = [];
+  DB.users.forEach(u => { if (seen.has(u.id)) dup.push(u); else seen.add(u.id); });
+  if (!dup.length) return toast('沒有重複的列');
+  if (!(await askConfirm(`清掉 <b>${dup.length}</b> 列重複資料？<br>每個編號只會留下一列，案件與排班不受影響。`, '清掉重複'))) return;
+  const keep = new Set(); const out = [];
+  DB.users.forEach(u => { if (!keep.has(u.id)) { keep.add(u.id); out.push(u); } });
+  DB.users = out;
+  save(); render(); toast(`已清掉 ${dup.length} 列`);
 };
 
 const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];

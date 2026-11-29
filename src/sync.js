@@ -35,7 +35,9 @@ function syncTagHTML() {
   const S = SYNC;
   const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
   const warn = S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '';
-  return `<span id="syncTag" class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>${warn}`;
+  // ⚠️ 警告必須包在 id="syncTag" 裡面。放在外面的話，mark() 用 outerHTML 置換時
+  //    只會換掉那個 span，先前插入的警告會變成兄弟節點留著，一次疊一個。
+  return `<span id="syncTag">${`<span class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>`}${warn}</span>`;
 }
 
 /* ---------- uuid ↔ 編號 ---------- */
@@ -46,6 +48,10 @@ function mapUser(uuid, no) { if (uuid && no) { U2N.set(uuid, no); N2U.set(no, uu
 /* ---------- 取回全部（登入後一次） ---------- */
 SYNC.pull = async function () {
   const c = SB.client(); if (!c) return false;
+  // 防重入：visibilitychange 與 focus 可能同時觸發，兩個 pull 交錯執行時
+  // 會各自把「未上雲的人」再接一次，人數就會翻倍再翻倍（實際發生過 32→384）。
+  if (this._pulling) return false;
+  this._pulling = true;
   this.mark('pulling');
   try {
     const [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv] = await Promise.all([
@@ -92,8 +98,13 @@ SYNC.pull = async function () {
         ...(leaderNo ? { leaderId: leaderNo } : {}),
       };
     });
-    if (pendingUsers.length) DB.users = DB.users.concat(pendingUsers);
-    this.pending = pendingUsers.length;
+    // 以編號去重：雲端那份優先，本機未上雲的只補雲端沒有的那些。
+    // 少了這道，重覆接上去就會出現同一個人好幾列。
+    const have = new Set(DB.users.map(u => u.id));
+    const add = [];
+    pendingUsers.forEach(u => { if (!have.has(u.id)) { have.add(u.id); add.push(u); } });
+    if (add.length) DB.users = DB.users.concat(add);
+    this.pending = add.length;
 
     // 還沒指定組長的小組 → groupPlan
     DB.groupPlan = {};
@@ -178,6 +189,8 @@ SYNC.pull = async function () {
     this.on = false;
     this.mark('error', e.message || String(e));
     return false;
+  } finally {
+    this._pulling = false;
   }
 };
 
