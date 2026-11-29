@@ -17,7 +17,12 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
-const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+// 新版金鑰系統的專案可能不再注入 SUPABASE_SERVICE_ROLE_KEY，而是 SB_SECRET_KEY。
+// 兩個都試，沒有的話後面會明確報出來，而不是讓查詢靜靜地以 anon 身分失敗。
+const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  || Deno.env.get('SB_SECRET_KEY')
+  || Deno.env.get('SUPABASE_SECRET_KEY')
+  || '';
 const DOMAIN = 'cchouse.local';
 
 const CORS = {
@@ -48,6 +53,9 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
+  if (!SERVICE) {
+    return json({ error: '伺服器缺少 service role 金鑰，請檢查 Edge Function 的環境變數（SUPABASE_SERVICE_ROLE_KEY 或 SB_SECRET_KEY）' }, 500);
+  }
   const admin = createClient(URL, SERVICE, { auth: { persistSession: false } });
 
   // ── 先確認呼叫者是誰。沒有這段，任何人都能拿這支函式開帳號。 ──
@@ -55,12 +63,23 @@ Deno.serve(async (req) => {
   if (!token) return json({ error: '未登入' }, 401);
 
   const { data: caller, error: ce } = await admin.auth.getUser(token);
-  if (ce || !caller?.user) return json({ error: '登入狀態無效' }, 401);
+  if (ce || !caller?.user) return json({ error: '登入狀態無效：' + (ce?.message || '查不到使用者') }, 401);
 
-  const { data: me } = await admin
-    .from('profiles').select('role, status').eq('id', caller.user.id).single();
-  if (!me || me.status !== 'active' || !['dean', 'secretary'].includes(me.role)) {
-    return json({ error: '只有院長或秘書能管理帳號' }, 403);
+  // 這裡失敗過一次而且訊息完全看不出原因，所以把每一種情況分開講。
+  const { data: me, error: pe } = await admin
+    .from('profiles').select('student_no, role, status').eq('id', caller.user.id).maybeSingle();
+
+  if (pe) {
+    return json({ error: `讀取權限資料失敗（${pe.code || '?'}）：${pe.message}。多半是 service role 金鑰沒生效。` }, 500);
+  }
+  if (!me) {
+    return json({ error: `profiles 裡找不到你的資料（登入 id ${caller.user.id}）。請確認這個 auth 帳號有對應的 profiles 列。` }, 403);
+  }
+  if (me.status !== 'active') {
+    return json({ error: `你的帳號狀態是 ${me.status}，不是 active` }, 403);
+  }
+  if (!['dean', 'secretary'].includes(me.role)) {
+    return json({ error: `只有院長或秘書能管理帳號（你目前是 ${me.role}，編號 ${me.student_no}）` }, 403);
   }
 
   let body: any;
