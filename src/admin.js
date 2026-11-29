@@ -71,7 +71,7 @@ CHG.uRole = async el => {
   u.role = r; save(); render(); toast(`${u.name} 已改為${ROLES[r].n}`);
   if (u === ME && route() !== location.hash.slice(1)) location.hash = 'home';
 };
-function dropLeader(u) { DB.users.forEach(m => { if (m.leaderId === u.id) m.leaderId = null; }); u.isLeader = false; delete u.groupName; }
+function dropLeader(u) { if (!u || !u.id) return; DB.users.forEach(m => { if (m.leaderId === u.id) m.leaderId = null; }); u.isLeader = false; delete u.groupName; }
 const planOf = co => (DB.groupPlan[co] || (DB.groupPlan[co] = []));
 const groupNamesOf = co => [...leadersOf(co).map(l => l.groupName), ...(DB.groupPlan[co] || [])];
 function unplan(co, name) { const a = DB.groupPlan[co]; const i = a ? a.indexOf(name) : -1; if (i >= 0) a.splice(i, 1); }

@@ -317,6 +317,13 @@ function migrate(d) { if (!d.library) d.library = seedLibrary(); if (!d.groupPla
 const KEY = 'shizhan-proto-v1';
 let DB = null, ME = null, IX = null, storeOk = true;
 function reindex() {
+  // 任何一個集合混進 undefined / 沒有 id 的項目，下面建索引時就會丟出
+  // 「Cannot read properties of undefined (reading 'id')」—— 先清掉，
+  // 壞一筆資料不該讓整個畫面打不開。
+  DB.users = (DB.users || []).filter(u => u && u.id);
+  DB.cohorts = (DB.cohorts || []).filter(c => c && c.id);
+  DB.posts = (DB.posts || []).filter(p => p && p.id);
+  DB.listings = (DB.listings || []).filter(l => l && l.id);
   IX = { u: new Map(DB.users.map(u => [u.id, u])), c: new Map(DB.cohorts.map(c => [c.id, c])), p: new Map(DB.posts.map(p => [p.id, p])), l: new Map(DB.listings.map(l => [l.id, l])), byUser: new Map() };
   for (const l of DB.listings) { if (!IX.byUser.has(l.uid)) IX.byUser.set(l.uid, []); IX.byUser.get(l.uid).push(l); }
 }
