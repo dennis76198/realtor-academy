@@ -38,3 +38,12 @@ select 'materials 政策數（應為 4）',
        (select count(*) from pg_policies
          where schemaname = 'storage' and tablename = 'objects'
            and policyname like 'materials\_%')::text;
+
+-- ── 營業員課程：限定哪幾梯可以報名 ──────────────────────
+-- 空陣列 = 全梯都能報。限定之後，其他梯次的學員看得到但報不了，
+-- 避免第三梯的人跑去報只開給第五梯的場次。
+alter table lic_sessions add column if not exists cohorts text[] not null default '{}'::text[];
+
+select 'lic_sessions.cohorts 欄位（應為 1）' as 項目,
+       (select count(*) from information_schema.columns
+         where table_name = 'lic_sessions' and column_name = 'cohorts')::text as 結果;

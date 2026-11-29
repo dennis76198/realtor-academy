@@ -100,7 +100,8 @@ SYNC.pull = async function () {
     DB.lic = ls.data.map(x => ({
       id: x.id, title: x.title, date: x.date, dateEnd: x.date_end || '',
       start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5),
-      place: x.place || '', note: x.note || '', cap: x.cap || 0, signups: byS.get(x.id) || []
+      place: x.place || '', note: x.note || '', cap: x.cap || 0,
+      cohorts: x.cohorts || [], signups: byS.get(x.id) || []
     }));
 
     /* 案件：每週數據、客戶、回饋原本是巢狀在案件物件裡，資料庫拆成三張表，
@@ -249,7 +250,8 @@ SYNC.push = async function () {
     const licRows = now.lic.map(x => ({
       id: x.id, title: x.title, date: x.date, date_end: x.dateEnd || null,
       start_time: x.start, end_time: x.end,
-      place: x.place || null, note: x.note || null, cap: x.cap || 0
+      place: x.place || null, note: x.note || null, cap: x.cap || 0,
+      cohorts: x.cohorts || []
     }));
     if (licRows.length) { const r = await c.from('lic_sessions').upsert(licRows); if (r.error) throw new Error('課程場次：' + r.error.message); }
     const licGone = prev.lic.filter(a => !now.lic.some(b => b.id === a.id)).map(a => a.id);

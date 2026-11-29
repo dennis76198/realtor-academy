@@ -739,7 +739,8 @@ SYNC.pull = async function () {
     DB.lic = ls.data.map(x => ({
       id: x.id, title: x.title, date: x.date, dateEnd: x.date_end || '',
       start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5),
-      place: x.place || '', note: x.note || '', cap: x.cap || 0, signups: byS.get(x.id) || []
+      place: x.place || '', note: x.note || '', cap: x.cap || 0,
+      cohorts: x.cohorts || [], signups: byS.get(x.id) || []
     }));
 
     /* 案件：每週數據、客戶、回饋原本是巢狀在案件物件裡，資料庫拆成三張表，
@@ -888,7 +889,8 @@ SYNC.push = async function () {
     const licRows = now.lic.map(x => ({
       id: x.id, title: x.title, date: x.date, date_end: x.dateEnd || null,
       start_time: x.start, end_time: x.end,
-      place: x.place || null, note: x.note || null, cap: x.cap || 0
+      place: x.place || null, note: x.note || null, cap: x.cap || 0,
+      cohorts: x.cohorts || []
     }));
     if (licRows.length) { const r = await c.from('lic_sessions').upsert(licRows); if (r.error) throw new Error('課程場次：' + r.error.message); }
     const licGone = prev.lic.filter(a => !now.lic.some(b => b.id === a.id)).map(a => a.id);
@@ -3065,12 +3067,13 @@ function adHr() {
       const done = st.reduce((a, u) => a + hrDone(u), 0);
       const pct = total ? Math.round(done / total * 100) : 0;
       const miss = st.filter(u => hrDone(u) < HR_ITEMS.length).length;
+      const noLic = DB.lic.length ? st.filter(u => !licOf(u.id)).length : 0;
 
       const head = `<button class="hr-head" data-act="hrToggle" data-co="${c.id}" aria-expanded="${open}">
         <span class="hr-caret">${open ? '▾' : '▸'}</span>
         ${seal(c.name[1], 'fill')}
         <span class="hr-title">${esc(c.name)}人事檢核表</span>
-        <span class="mute" style="font-size:14px">${st.length} 位學員・完成 ${pct}%${miss ? `・<b class="t-hot">${miss} 人未齊</b>` : '・<b class="t-ok">全部齊備</b>'}</span>
+        <span class="mute" style="font-size:14px">${st.length} 位學員・完成 ${pct}%${miss ? `・<b class="t-hot">${miss} 人未齊</b>` : '・<b class="t-ok">全部齊備</b>'}${noLic ? `・<b class="t-hot">${noLic} 人未報營業員課</b>` : ''}</span>
       </button>`;
 
       if (!open) return `<section class="card hr-card">${head}</section>`;
@@ -3080,16 +3083,18 @@ function adHr() {
         <td class="num mute">${i + 1}</td>
         <td class="nw"><b>${esc(u.name)}</b><small class="mute"> ${esc(u.id)}</small></td>
         ${HR_ITEMS.map(([k, lb]) => `<td class="hr-cell"><label class="hr-box"><input type="checkbox" id="hr-${esc(u.id)}-${k}" data-chg="hrTick" data-u="${esc(u.id)}" data-k="${k}"${hrOf(u)[k] ? ' checked' : ''} aria-label="${esc(u.name)}：${esc(lb)}"><span></span></label></td>`).join('')}
+        <td class="nw" style="font-size:13px">${(() => { const g = licOf(u.id); return g ? `<span class="t-ok">${esc(licDaysShort(g))}</span><br><span class="mute">${esc(g.title)}</span>` : '<span class="mute">未報名</span>'; })()}</td>
         <td class="num ${hrDone(u) === HR_ITEMS.length ? 't-ok' : 'mute'}">${hrDone(u)}/${HR_ITEMS.length}</td>
       </tr>`).join('');
 
       const colDone = HR_ITEMS.map(([k]) => st.filter(u => hrOf(u)[k]).length);
+      const licNo = st.filter(u => !licOf(u.id)).length;
 
       return `<section class="card hr-card">${head}
         <div class="scroll" style="margin-top:10px"><table class="tbl mid hr-tbl">
-          <thead><tr><th class="num">#</th><th>姓名</th>${HR_ITEMS.map(([, lb]) => `<th class="hr-cell">${esc(lb)}</th>`).join('')}<th class="num">完成</th></tr></thead>
+          <thead><tr><th class="num">#</th><th>姓名</th>${HR_ITEMS.map(([, lb]) => `<th class="hr-cell">${esc(lb)}</th>`).join('')}<th class="nw">營業員課程</th><th class="num">完成</th></tr></thead>
           <tbody>${rows}</tbody>
-          <tfoot><tr><td></td><td class="mute">已繳人數</td>${colDone.map(n => `<td class="hr-cell ${n === st.length ? 't-ok' : 'mute'}">${n}</td>`).join('')}<td></td></tr></tfoot>
+          <tfoot><tr><td></td><td class="mute">已繳人數</td>${colDone.map(n => `<td class="hr-cell ${n === st.length ? 't-ok' : 'mute'}">${n}</td>`).join('')}<td class="nw ${licNo === 0 ? 't-ok' : 'mute'}" style="font-size:13px">已報名 ${st.length - licNo}/${st.length}</td><td></td></tr></tfoot>
         </table></div>
         <div class="row" style="margin-top:10px;gap:8px">
           <button class="btn sm ghost" data-act="hrAll" data-co="${c.id}">整梯全部勾選</button>
@@ -3124,8 +3129,12 @@ ACT.hrNone = async el => {
 ACT.hrCopy = el => {
   const co = el.dataset.co;
   const lines = studentsOf({ cohort: co })
-    .filter(u => hrDone(u) < HR_ITEMS.length)
-    .map(u => `${u.name}：${HR_ITEMS.filter(([k]) => !hrOf(u)[k]).map(([, lb]) => lb).join('、')}`);
+    .filter(u => hrDone(u) < HR_ITEMS.length || (DB.lic.length && !licOf(u.id)))
+    .map(u => {
+      const miss = HR_ITEMS.filter(([k]) => !hrOf(u)[k]).map(([, lb]) => lb);
+      if (DB.lic.length && !licOf(u.id)) miss.push('營業員課程報名');
+      return `${u.name}：${miss.join('、')}`;
+    });
   if (!lines.length) return toast('這一梯都繳齊了');
   copyText(`【${coName(co)}・尚未繳交】\n` + lines.join('\n'));
 };
@@ -3136,6 +3145,11 @@ const licSorted = () => DB.lic.slice().sort((a, b) => (a.date + a.start).localeC
 const licDays = s => (s.dateEnd && s.dateEnd !== s.date) ? `${mdw(s.date)} – ${mdw(s.dateEnd)}` : mdw(s.date);
 const licDaysShort = s => (s.dateEnd && s.dateEnd !== s.date) ? `${md(s.date)}–${md(s.dateEnd)}` : md(s.date);
 const licFull = s => s.cap > 0 && (s.signups || []).length >= s.cap;
+/* 空陣列 = 全梯都能報。限定之後其他梯看得到但報不了，避免報錯場次。 */
+const licOpenTo = (s, u) => !s.cohorts || !s.cohorts.length || s.cohorts.includes(u.cohort);
+const licCoLabel = s => (!s.cohorts || !s.cohorts.length) ? '全梯皆可報名' : s.cohorts.map(coName).join('、');
+/* 這個人報了哪一場（人事檢核表要用） */
+const licOf = uid => DB.lic.find(s => (s.signups || []).includes(uid)) || null;
 
 /* 後台 → 營業員課程（秘書開場次、看報名名單） */
 function adLic() {
@@ -3143,7 +3157,7 @@ function adLic() {
   const rows = ss.map(s => {
     const n = (s.signups || []).length;
     return `<tr>
-      <td class="nw"><b>${esc(s.title)}</b>${s.place ? `<small class="mute"><br>${esc(s.place)}</small>` : ''}</td>
+      <td class="nw"><b>${esc(s.title)}</b>${s.place ? `<small class="mute"><br>${esc(s.place)}</small>` : ''}<small class="mute"><br>${esc(licCoLabel(s))}</small></td>
       <td class="nw">${licDays(s)}<small class="mute"><br>每日 ${esc(s.start)}–${esc(s.end)}</small></td>
       <td class="num ${licFull(s) ? 't-hot' : ''}">${n}${s.cap > 0 ? ` / ${s.cap}` : ''}</td>
       <td style="font-size:14px">${n ? (s.signups).map(id => esc(uName(id))).join('、') : '<span class="mute">還沒有人報名</span>'}</td>
@@ -3171,6 +3185,10 @@ function licForm(s) {
       <label class="f full">名額<input type="number" name="cap" min="0" step="1" value="${esc(String(s?.cap ?? 0))}" placeholder="0 = 不限名額"></label>
     </div>
     <p class="mute" style="font-size:13px;margin:-4px 0 0">只有一天就把「日期（迄）」留空。時間是每一天的上課時段。</p>
+    <div class="f"><label>開放報名的梯次</label>
+      <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:4px">${DB.cohorts.slice().reverse().map(co =>
+        `<label class="opt" style="display:inline-flex;align-items:center;gap:5px;font-size:14px"><input type="checkbox" name="co-${esc(co.id)}"${(s?.cohorts || []).includes(co.id) ? ' checked' : ''}> ${esc(co.name)}</label>`).join('') || '<span class="mute">還沒有梯次</span>'}</div>
+      <span class="mute" style="font-size:13px">都不勾 = 全梯都能報名。</span></div>
     <label class="f">地點<input name="place" value="${esc(s?.place || '')}" placeholder="例如：公司三樓教室"></label>
     <label class="f">備註<input name="note" value="${esc(s?.note || '')}" placeholder="要帶什麼、費用、報到時間…"></label>
     <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">儲存</button></div></form>`;
@@ -3181,7 +3199,8 @@ FORMS.lic = f => {
   const d = {
     title: f.title.value.trim(), date: f.date.value, dateEnd: f.dateEnd.value || '',
     start: f.start.value, end: f.end.value,
-    place: f.place.value.trim(), note: f.note.value.trim(), cap: Math.max(0, Number(f.cap.value) || 0)
+    place: f.place.value.trim(), note: f.note.value.trim(), cap: Math.max(0, Number(f.cap.value) || 0),
+    cohorts: DB.cohorts.filter(co => f['co-' + co.id]?.checked).map(co => co.id)
   };
   if (d.dateEnd && d.dateEnd < d.date) return toast('結束日期不能早於開始日期');
   if (d.dateEnd === d.date) d.dateEnd = '';        // 同一天就當單日存
@@ -3225,17 +3244,18 @@ function vLic() {
    <div class="grid2" style="align-items:start">${ss.map(s => {
     const on = (s.signups || []).includes(ME.id);
     const n = (s.signups || []).length;
+    const okCo = licOpenTo(s, ME);
     const full = licFull(s) && !on;
     return `<section class="card${on ? ' lic-on' : ''}">
       <div class="row" style="justify-content:space-between;align-items:start">
         <div><b style="font-size:16px">${esc(s.title)}</b>
-          <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}</div>
+          <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}<br>${esc(licCoLabel(s))}</div>
           ${s.note ? `<div style="font-size:14px;margin-top:6px">${esc(s.note)}</div>` : ''}</div>
-        ${on ? '<span class="tag ok">已報名</span>' : full ? '<span class="tag">額滿</span>' : ''}
+        ${on ? '<span class="tag ok">已報名</span>' : !okCo ? '<span class="tag">非本梯場次</span>' : full ? '<span class="tag">額滿</span>' : ''}
       </div>
       <div class="row" style="margin-top:12px;justify-content:space-between">
         <span class="mute" style="font-size:14px">已報名 ${n}${s.cap > 0 ? ` / ${s.cap}` : ' 人'}</span>
-        <button class="btn sm ${on ? 'ghost' : 'pri'}" data-act="licJoin" data-id="${s.id}"${full ? ' disabled' : ''}>${on ? '取消報名' : full ? '已額滿' : '我要報名'}</button>
+        <button class="btn sm ${on ? 'ghost' : 'pri'}" data-act="licJoin" data-id="${s.id}"${(full || !okCo) && !on ? ' disabled' : ''}>${on ? '取消報名' : !okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button>
       </div></section>`;
   }).join('')}</div>`;
 }
@@ -3245,6 +3265,7 @@ ACT.licJoin = el => {
   s.signups = s.signups || [];
   const i = s.signups.indexOf(ME.id);
   if (i >= 0) { s.signups.splice(i, 1); save(); render(); return toast('已取消報名'); }
+  if (!licOpenTo(s, ME)) return toast(`這個場次只開放${licCoLabel(s)}報名`);
   if (licFull(s)) return toast('這個場次已經額滿');
   s.signups.push(ME.id); save(); render(); toast(`已報名「${s.title}」`);
 };
