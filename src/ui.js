@@ -108,7 +108,7 @@ function shell(inner, r) {
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
     <div class="proto">${MODE === 'live'
-      ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>人員、梯次、案件、排班、貼文、人事檢核、營業員課程皆全院共用；課程教材檔案仍只存這台。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
+      ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>全部資料已全院共用：人員、梯次、案件、客戶、排班、貼文、課程教材與檔案、人事檢核、營業員課程。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
       : '原型示範版：資料為範例，只存在這台瀏覽器。'}</div></nav>
     <main id="main">${inner}</main></div>`;
 }

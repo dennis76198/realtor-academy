@@ -20,6 +20,42 @@ const FS = {
   async del(id) { MEMF.delete(id); const db = await FS.open(); if (!db) return; try { db.transaction('f', 'readwrite').objectStore('f').delete(id); } catch (e) { /* */ } },
   async clear() { MEMF.clear(); const db = await FS.open(); if (!db) return; try { db.transaction('f', 'readwrite').objectStore('f').clear(); } catch (e) { /* */ } }
 };
+
+/* ── 雲端模式：檔案改放 Supabase Storage，IndexedDB 退居本機快取 ──
+ * 原本教材存在各自瀏覽器的 IndexedDB，等於秘書上傳的講義學員看不到。
+ * 這裡把 FS 的四個方法包一層：live 模式先走 Storage，失敗或非 live
+ * 就退回原本的本機行為，離線也還能用。
+ * 上層的 addFiles / fileBlob / thumbHTML 完全不用改。
+ */
+const BUCKET = 'materials';
+const LOCALFS = { put: FS.put, get: FS.get, del: FS.del, clear: FS.clear };
+const bucket = () => { const c = MODE === 'live' && SB.client(); return c ? c.storage.from(BUCKET) : null; };
+
+FS.put = async (id, blob) => {
+  await LOCALFS.put(id, blob);                       // 先寫本機，上傳失敗至少自己看得到
+  const b = bucket(); if (!b) return;
+  const { error } = await b.upload(id, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
+  if (error) { toast('檔案上傳雲端失敗：' + error.message); throw error; }
+};
+
+FS.get = async (id) => {
+  const hit = await LOCALFS.get(id);
+  if (hit) return hit;                               // 快取有就不用再抓
+  const b = bucket(); if (!b) return null;
+  const { data, error } = await b.download(id);
+  if (error || !data) return null;
+  try { await LOCALFS.put(id, data); } catch (e) { /* 快取失敗不影響這次讀取 */ }
+  return data;
+};
+
+FS.del = async (id) => {
+  await LOCALFS.del(id);
+  const b = bucket(); if (!b) return;
+  try { await b.remove([id]); } catch (e) { /* 雲端刪不掉就留著，不擋使用者 */ }
+};
+
+/* clear 只清本機快取 —— 雲端的教材是全院共用的，不該被某個人按一下清空 */
+FS.clear = LOCALFS.clear;
 const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
 const mdISO = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };

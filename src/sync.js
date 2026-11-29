@@ -46,7 +46,7 @@ SYNC.pull = async function () {
   const c = SB.client(); if (!c) return false;
   this.mark('pulling');
   try {
-    const [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi] = await Promise.all([
+    const [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv] = await Promise.all([
       c.from('cohorts').select('*'),
       c.from('groups').select('*'),
       c.from('profiles').select('*'),
@@ -60,8 +60,12 @@ SYNC.pull = async function () {
       c.from('posts').select('*'),
       c.from('post_replies').select('*'),
       c.from('post_interest').select('*'),
+      c.from('courses').select('*'),
+      c.from('course_assets').select('*'),
+      c.from('attendance').select('*'),
+      c.from('course_reviewed').select('*'),
     ]);
-    for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi]) if (r.error) throw new Error(r.error.message);
+    for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv]) if (r.error) throw new Error(r.error.message);
 
     U2N.clear(); N2U.clear();
     pf.data.forEach(p => mapUser(p.id, p.student_no));
@@ -131,6 +135,30 @@ SYNC.pull = async function () {
       replies: prBy[x.id] || [], interest: piBy[x.id] || [], ...(x.payload || {})
     }));
 
+    /* 課程與教材。course_assets 一張表同時裝「課堂的影片與檔案」和
+       「不綁課堂的教材資料庫」，差別只在 course_id 是不是 null。 */
+    const vidBy = {}, filBy = {};
+    ka.data.filter(a => a.course_id).forEach(a => {
+      if (a.kind === 'video') (vidBy[a.course_id] ||= []).push({ id: a.id, title: a.name, url: a.url || '' });
+      else (filBy[a.course_id] ||= []).push({ id: a.id, name: a.name, kind: a.kind, size: a.note || '', stored: !!a.storage_path, by: U2N.get(a.uploaded_by) || '', at: a.created_at });
+    });
+    DB.courses = ks.data.map(k => ({
+      id: k.id, cohort: k.cohort_id, no: k.seq, title: k.title,
+      lecturer: k.lecturer || '', date: k.date,
+      videos: vidBy[k.id] || [], files: filBy[k.id] || []
+    })).sort((a, b) => (a.no || 0) - (b.no || 0));
+
+    DB.library = ka.data.filter(a => !a.course_id).map(a => ({
+      id: a.id, kind: a.kind, name: a.name, url: a.url || '', cat: a.category || '其他',
+      size: a.note || '', note: a.note2 || '', stored: !!a.storage_path,
+      by: U2N.get(a.uploaded_by) || '', at: a.created_at
+    })).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+
+    DB.attend = {};
+    at.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (DB.attend[r.course_id] ||= {})[n] = r.status; });
+    DB.reviewed = {};
+    rv.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (DB.reviewed[r.course_id] ||= []).push(n); });
+
     reindex();
     this._snap = this.snapshot();
     this.on = true;
@@ -147,7 +175,8 @@ SYNC.pull = async function () {
 SYNC.snapshot = function () {
   return JSON.parse(JSON.stringify({
     cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic,
-    listings: DB.listings, shifts: DB.shifts, posts: DB.posts
+    listings: DB.listings, shifts: DB.shifts, posts: DB.posts,
+    courses: DB.courses, library: DB.library, attend: DB.attend, reviewed: DB.reviewed
   }));
 };
 
@@ -302,6 +331,56 @@ SYNC.push = async function () {
         const ii = (x.interest || []).map(n => N2U.get(n)).filter(Boolean).map(u => ({ post_id: x.id, user_id: u }));
         if (ii.length) { r = await c.from('post_interest').insert(ii); if (r.error) throw new Error('我想接：' + r.error.message); }
       }
+    }
+
+    /* 課程 */
+    const ksGone = prev.courses.filter(a => !now.courses.some(b => b.id === a.id)).map(a => a.id);
+    if (ksGone.length) { const r = await c.from('courses').delete().in('id', ksGone); if (r.error) throw new Error('刪課程：' + r.error.message); }
+    const ksPrev = new Map(prev.courses.map(k => [k.id, JSON.stringify(k)]));
+    const ksDirty = now.courses.filter(k => ksPrev.get(k.id) !== JSON.stringify(k));
+    if (ksDirty.length) {
+      const r = await c.from('courses').upsert(ksDirty.map(k => ({
+        id: k.id, cohort_id: k.cohort || null, seq: k.no || null, title: k.title || '(未命名)',
+        lecturer: k.lecturer || null, date: k.date || null
+      })));
+      if (r.error) throw new Error('課程：' + r.error.message);
+      // 該堂的影片與檔案整批重寫
+      for (const k of ksDirty) {
+        let d = await c.from('course_assets').delete().eq('course_id', k.id); if (d.error) throw new Error('課程教材：' + d.error.message);
+        const rows = [
+          ...(k.videos || []).map(v => ({ id: v.id, course_id: k.id, kind: 'video', name: v.title || '影片', url: v.url || null })),
+          ...(k.files || []).map(f => ({ id: f.id, course_id: k.id, kind: f.kind, name: f.name, storage_path: f.stored ? f.id : null, note: f.size || null, uploaded_by: N2U.get(f.by) || null, created_at: f.at })),
+        ];
+        if (rows.length) { d = await c.from('course_assets').insert(rows); if (d.error) throw new Error('課程教材：' + d.error.message); }
+      }
+    }
+
+    /* 教材資料庫（course_id 為 null 的那些） */
+    if (JSON.stringify(prev.library) !== JSON.stringify(now.library)) {
+      const libGone = prev.library.filter(a => !now.library.some(b => b.id === a.id)).map(a => a.id);
+      if (libGone.length) { const r = await c.from('course_assets').delete().in('id', libGone); if (r.error) throw new Error('刪教材：' + r.error.message); }
+      const rows = now.library.map(x => ({
+        id: x.id, course_id: null, kind: x.kind, name: x.name, url: x.url || null,
+        storage_path: x.stored ? x.id : null, category: x.cat || null, note: x.size || null,
+        uploaded_by: N2U.get(x.by) || null, created_at: x.at
+      }));
+      if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
+    }
+
+    /* 出席與已複習：整表重寫，資料量小（課堂數 × 人數） */
+    if (JSON.stringify(prev.attend) !== JSON.stringify(now.attend)) {
+      const rows = [];
+      Object.entries(now.attend || {}).forEach(([cid, m]) =>
+        Object.entries(m || {}).forEach(([n, stt]) => { const u = N2U.get(n); if (u && stt) rows.push({ course_id: cid, user_id: u, status: stt }); }));
+      let r = await c.from('attendance').delete().neq('course_id', '\u0000'); if (r.error) throw new Error('出席：' + r.error.message);
+      if (rows.length) { r = await c.from('attendance').insert(rows); if (r.error) throw new Error('出席：' + r.error.message); }
+    }
+    if (JSON.stringify(prev.reviewed) !== JSON.stringify(now.reviewed)) {
+      const rows = [];
+      Object.entries(now.reviewed || {}).forEach(([cid, arr]) =>
+        (arr || []).forEach(n => { const u = N2U.get(n); if (u) rows.push({ course_id: cid, user_id: u }); }));
+      let r = await c.from('course_reviewed').delete().neq('course_id', '\u0000'); if (r.error) throw new Error('已複習：' + r.error.message);
+      if (rows.length) { r = await c.from('course_reviewed').insert(rows); if (r.error) throw new Error('已複習：' + r.error.message); }
     }
 
     this._snap = now;
