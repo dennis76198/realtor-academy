@@ -17,12 +17,17 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
-// 新版金鑰系統的專案可能不再注入 SUPABASE_SERVICE_ROLE_KEY，而是 SB_SECRET_KEY。
-// 兩個都試，沒有的話後面會明確報出來，而不是讓查詢靜靜地以 anon 身分失敗。
-const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  || Deno.env.get('SB_SECRET_KEY')
-  || Deno.env.get('SUPABASE_SECRET_KEY')
-  || '';
+
+// 這個專案用的是新版金鑰系統，平台自動注入的舊式 SUPABASE_SERVICE_ROLE_KEY
+// 已經失效 —— 它有值，但拿去查資料會得到 42501 permission denied，因為實際
+// 權限等同未登入。所以優先讀我們自己設的 ACADEMY_SECRET_KEY
+// （Settings → API Keys 建一把 sb_secret_... 貼進 Edge Functions → Secrets）。
+const KEY_VARS = ['ACADEMY_SECRET_KEY', 'SB_SECRET_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY'];
+let SERVICE = '', SERVICE_FROM = '';
+for (const n of KEY_VARS) {
+  const v = Deno.env.get(n);
+  if (v) { SERVICE = v; SERVICE_FROM = n; break; }
+}
 const DOMAIN = 'cchouse.local';
 
 const CORS = {
@@ -54,7 +59,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   if (!SERVICE) {
-    return json({ error: '伺服器缺少 service role 金鑰，請檢查 Edge Function 的環境變數（SUPABASE_SERVICE_ROLE_KEY 或 SB_SECRET_KEY）' }, 500);
+    return json({ error: '伺服器沒有可用的金鑰。請到 Settings → API Keys 建一把 secret key，再到 Edge Functions → Secrets 新增 ACADEMY_SECRET_KEY。' }, 500);
   }
   const admin = createClient(URL, SERVICE, { auth: { persistSession: false } });
 
@@ -70,7 +75,7 @@ Deno.serve(async (req) => {
     .from('profiles').select('student_no, role, status').eq('id', caller.user.id).maybeSingle();
 
   if (pe) {
-    return json({ error: `讀取權限資料失敗（${pe.code || '?'}）：${pe.message}。多半是 service role 金鑰沒生效。` }, 500);
+    return json({ error: `讀取權限資料失敗（${pe.code || '?'}）：${pe.message}。目前使用的金鑰來自 ${SERVICE_FROM}，它沒有 service role 權限 —— 請到 Settings → API Keys 建一把 secret key，再到 Edge Functions → Secrets 新增名為 ACADEMY_SECRET_KEY 的變數。` }, 500);
   }
   if (!me) {
     return json({ error: `profiles 裡找不到你的資料（登入 id ${caller.user.id}）。請確認這個 auth 帳號有對應的 profiles 列。` }, 403);
