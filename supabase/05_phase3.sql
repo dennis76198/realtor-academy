@@ -23,6 +23,9 @@ create table if not exists lic_sessions (
   created_by uuid references profiles(id) on delete set null,
   created_at timestamptz not null default now()
 );
+-- 課程常常是連著幾天（例如 11/29–11/30），所以日期也要能寫區間。
+-- date 是起日，date_end 空白就表示只有一天。
+alter table lic_sessions add column if not exists date_end date;
 create index if not exists lic_sessions_date_idx on lic_sessions(date);
 
 -- 報名。一人一場只能報一次，靠主鍵擋掉重複送出。

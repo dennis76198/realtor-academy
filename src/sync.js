@@ -86,7 +86,8 @@ SYNC.pull = async function () {
     });
 
     DB.lic = ls.data.map(x => ({
-      id: x.id, title: x.title, date: x.date, start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5),
+      id: x.id, title: x.title, date: x.date, dateEnd: x.date_end || '',
+      start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5),
       place: x.place || '', note: x.note || '', cap: x.cap || 0, signups: byS.get(x.id) || []
     }));
 
@@ -176,7 +177,8 @@ SYNC.push = async function () {
 
     /* 營業員課程 */
     const licRows = now.lic.map(x => ({
-      id: x.id, title: x.title, date: x.date, start_time: x.start, end_time: x.end,
+      id: x.id, title: x.title, date: x.date, date_end: x.dateEnd || null,
+      start_time: x.start, end_time: x.end,
       place: x.place || null, note: x.note || null, cap: x.cap || 0
     }));
     if (licRows.length) { const r = await c.from('lic_sessions').upsert(licRows); if (r.error) throw new Error('課程場次：' + r.error.message); }

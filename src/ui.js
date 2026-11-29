@@ -107,7 +107,7 @@ function shell(inner, r) {
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
     <div class="proto">${MODE === 'live'
-      ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>人員、梯次、人事檢核、營業員課程已全院共用；案件與排班仍只存這台。</small>`
+      ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>人員、梯次、人事檢核、營業員課程已全院共用；案件與排班仍只存這台。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
       : '原型示範版：資料為範例，只存在這台瀏覽器。'}</div></nav>
     <main id="main">${inner}</main></div>`;
 }
