@@ -2201,8 +2201,8 @@ function adCohorts() {
     const btns = g => `<button class="btn sm ghost" data-act="renameG" data-co="${c.id}" data-g="${esc(g)}">改名</button><button class="btn sm ghost danger" data-act="delG" data-co="${c.id}" data-g="${esc(g)}">刪除</button>`;
     const rows = ls.map(l => { const m = studentsOf({ leader: l.id }); return `<tr><td class="nw"><b>${esc(l.groupName)}</b></td><td>${sel(l, l.groupName)}</td><td class="num">${m.length}</td><td style="font-size:14px">${m.filter(x => x !== l).map(x => esc(x.name)).join('、') || '<span class="mute">還沒有組員</span>'}</td><td class="nw">${btns(l.groupName)}</td></tr>`; }).join('')
       + plan.map(g => `<tr><td class="nw"><b>${esc(g)}</b></td><td>${sel(null, g)}</td><td class="num">0</td><td class="mute" style="font-size:14px">指定組長後，學員才選得到這一組</td><td class="nw">${btns(g)}</td></tr>`).join('')
-      + (un.length ? `<tr><td class="mute">未分組</td><td></td><td class="num">${un.length}</td><td style="font-size:14px">${un.map(x => esc(x.name)).join('、')}</td><td></td></tr>` : '');
-    return `<section class="card"><div class="row">${seal(c.name[1], 'fill')}<div><h3 style="font:700 20px/1.2 'Noto Serif TC',serif">${esc(c.name)}</h3><span class="mute" style="font-size:14px">${md(c.start)}–${md(c.end)}・${st.length} 位學員・${ls.length + plan.length} 組${plan.length ? `（${plan.length} 組還沒組長）` : ''}${un.length ? `・<b class="t-hot">${un.length} 人未分組</b>` : ''}</span></div><button class="btn sm ghost" style="margin-left:auto" data-act="editCo" data-id="${c.id}">編輯梯次</button></div>
+      + (un.length ? `<tr><td class="mute">未分組</td><td></td><td class="num">${un.length}</td><td style="font-size:14px">${un.map(x => esc(x.name)).join('、')}</td><td class="nw"><button class="btn sm" data-act="assignUn" data-co="${c.id}">指派小組</button></td></tr>` : '');
+    return `<section class="card"><div class="row">${seal(c.name[1], 'fill')}<div><h3 style="font:700 20px/1.2 'Noto Serif TC',serif">${esc(c.name)}</h3><span class="mute" style="font-size:14px">${md(c.start)}–${md(c.end)}・${st.length} 位學員・${ls.length + plan.length} 組${plan.length ? `（${plan.length} 組還沒組長）` : ''}${un.length ? `・<b class="t-hot">${un.length} 人未分組</b>` : ''}</span></div><button class="btn sm ghost" style="margin-left:auto" data-act="editCo" data-id="${c.id}">編輯梯次</button><button class="btn sm ghost danger" data-act="delCo" data-id="${c.id}">刪除梯次</button></div>
      <div class="scroll" style="margin-top:10px"><table class="tbl mid"><thead><tr><th>小組名稱</th><th>組長</th><th class="num">人數</th><th>組員</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="mute">還沒有小組，先在下面新增小組名稱</td></tr>'}</tbody></table></div>
      <form data-form="addG" class="row" style="margin-top:10px;flex-wrap:nowrap"><input type="hidden" name="co" value="${c.id}"><input name="g" id="addG-${c.id}" placeholder="新小組名稱，例如：衝刺組" required style="flex:0 1 280px" aria-label="${esc(c.name)} 新小組名稱"><button class="btn sm">＋ 新增小組</button></form></section>`;
   }).join('')}</div><div style="margin-top:14px"><button class="btn pri" data-act="addCo">＋ 新增梯次</button></div>`;
@@ -2242,6 +2242,64 @@ ACT.delG = async el => {
   if (l) { dropLeader(l); l.leaderId = null; } else unplan(co, g);
   save(); render(); toast(`已刪除「${g}」`);
 };
+
+/* 指派小組：Excel 匯入進來的學員只有梯次、沒有組別，這裡讓院長／秘書
+   一次把他們分進各組。小組的成員關係是靠 leaderId 掛在組長身上，
+   所以只有「已經指定組長」的組才收得了人。 */
+ACT.assignUn = el => {
+  const co = el.dataset.co;
+  const un = studentsOf({ cohort: co }).filter(u => !u.leaderId);
+  const ls = leadersOf(co);
+  if (!un.length) return toast('這一梯沒有未分組的學員');
+  if (!ls.length) return toast('請先替小組指定組長，才有組別可以分');
+
+  const rows = un.map(u => `<tr><td class="nw">${esc(u.name)}<small class="mute"> ${esc(u.id)}</small></td>
+    <td><select name="g-${esc(u.id)}" aria-label="${esc(u.name)} 的小組"><option value="">維持未分組</option>${ls.map(l => `<option value="${esc(l.id)}">${esc(l.groupName)}（${esc(l.name)}）</option>`).join('')}</select></td></tr>`).join('');
+
+  modal(`${coName(co)}・指派小組`, `<form data-form="assignUn" style="display:grid;gap:12px">
+    <input type="hidden" name="co" value="${esc(co)}">
+    <p class="mute" style="font-size:14px">共 ${un.length} 位未分組。沒選的人維持原狀。</p>
+    <div class="row" style="gap:8px"><span class="mute" style="font-size:14px">全部設為</span>
+      <select id="auAll" aria-label="全部設為"><option value="">（逐一選擇）</option>${ls.map(l => `<option value="${esc(l.id)}">${esc(l.groupName)}</option>`).join('')}</select>
+      <button type="button" class="btn sm" data-act="assignAll">套用到全部</button></div>
+    <div class="scroll" style="max-height:48vh"><table class="tbl mid"><thead><tr><th>學員</th><th>小組</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">儲存分組</button></div></form>`);
+};
+ACT.assignAll = () => {
+  const v = $('#auAll')?.value; if (!v) return;
+  $$('[data-form=assignUn] select[name^="g-"]').forEach(s => { s.value = v; });
+};
+FORMS.assignUn = f => {
+  let n = 0;
+  studentsOf({ cohort: f.co.value }).filter(u => !u.leaderId).forEach(u => {
+    const v = f['g-' + u.id]?.value;
+    if (v && IX.u.get(v)) { u.leaderId = v; n++; }
+  });
+  if (!n) { closeModal(); return toast('沒有變更'); }
+  save(); closeModal(); render(); toast(`已分配 ${n} 位學員`);
+};
+
+/* 刪除梯次。學員、案件、排班都是掛在梯次底下的，所以把後果講清楚再動手。 */
+ACT.delCo = async el => {
+  const c = IX.c.get(el.dataset.id); if (!c) return;
+  const st = studentsOf({ cohort: c.id });
+  const nL = st.reduce((a, u) => a + (IX.byUser.get(u.id) || []).length, 0);
+  const nS = DB.shifts.filter(s => st.some(u => u.id === s.uid)).length;
+  const warn = st.length
+    ? `這一梯有 <b>${st.length}</b> 位學員，${nL ? `他們的 <b>${nL}</b> 件案件` : ''}${nL && nS ? '與' : ''}${nS ? `<b>${nS}</b> 筆排班` : ''}${nL || nS ? '也會' : '會'}一起刪除。`
+    : '這一梯目前沒有學員。';
+  if (!(await askConfirm(`刪除「${esc(c.name)}」？<br>${warn}<br>這個動作無法復原。`, '刪除梯次'))) return;
+
+  const ids = new Set(st.map(u => u.id));
+  DB.users = DB.users.filter(u => !ids.has(u.id));
+  DB.listings = DB.listings.filter(l => !ids.has(l.uid));
+  DB.shifts = DB.shifts.filter(s => !ids.has(s.uid));
+  DB.courses = DB.courses.filter(k => k.cohort !== c.id);
+  DB.cohorts = DB.cohorts.filter(x => x.id !== c.id);
+  delete DB.groupPlan[c.id];
+  save(); render(); toast(`已刪除「${c.name}」`);
+};
+
 const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];
 function coForm(c) { const n = DB.cohorts.length + 1; return `<form data-form="co" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(c?.id || '')}"><div class="grid2"><label class="f full">名稱<input name="name" id="coN" required value="${esc(c?.name || `第${CN_NUM[n] || n}梯`)}"></label><label class="f">開訓日<input type="date" name="start" required value="${esc(c?.start || TODAY_S)}"></label><label class="f">結訓日<input type="date" name="end" required value="${esc(c?.end || ymd(addDays(TODAY, 63)))}"></label></div><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">儲存</button></div></form>`; }
 ACT.addCo = () => modal('新增梯次', coForm(null));
