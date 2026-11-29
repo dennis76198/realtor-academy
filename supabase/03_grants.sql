@@ -25,6 +25,17 @@ grant select, insert, update, delete on all tables    in schema public to authen
 grant usage, select                  on all sequences in schema public to authenticated;
 grant execute on all functions in schema public to authenticated;
 
+-- ── service_role：Edge Function 用 secret key 連線時就是這個角色 ──
+-- 它能繞過 RLS，但繞不過資料表層級的 GRANT —— 漏掉這段，函式查任何表
+-- 都會得到 42501 permission denied。
+grant usage on schema public to service_role;
+grant all on all tables    in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant all on all functions in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+alter default privileges in schema public grant all on functions to service_role;
+
 -- 之後再建的新表也自動套用同一套，不必每次手動補
 alter default privileges in schema public
   grant select, insert, update, delete on tables to authenticated;

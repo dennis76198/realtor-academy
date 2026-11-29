@@ -299,6 +299,9 @@ create policy lic_signups_admin  on lic_signups for all    to authenticated
 -- ───────────────────────── GRANT ─────────────────────────
 revoke all on all tables in schema public from anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
+-- service_role：Edge Function 用 secret key 連線時的角色，別漏掉
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
 
 -- ───────────────────────── 驗收 ─────────────────────────
 select 'public 的表數（應為 18）' as 項目,
