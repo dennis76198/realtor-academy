@@ -311,7 +311,7 @@ function seedLibrary() {
     { id: 'lib7', kind: 'link', name: '591 房屋交易網', url: 'https://www.591.com.tw/', cat: '參考連結', by: 'S001', at: at(5), note: '發案平台之一。' }
   ];
 }
-function migrate(d) { if (!d.library) d.library = seedLibrary(); if (!d.groupPlan) d.groupPlan = {}; return d; }
+function migrate(d) { if (!d.library) d.library = seedLibrary(); if (!d.groupPlan) d.groupPlan = {}; if (!d.lic) d.lic = []; return d; }
 
 /* ========== 資料存取 ========== */
 const KEY = 'shizhan-proto-v1';

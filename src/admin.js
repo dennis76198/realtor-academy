@@ -1,10 +1,10 @@
 /* ========== 後台管理 ========== */
 V.admin = () => {
   const tab = UI.adTab || 'people';
-  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']];
+  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['hr', '人事檢核'], ['lic', '營業員課程'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']];
   return ph('後台管理', '設定人員身分、組長、梯次與排班規則。院長與秘書可以使用。')
     + `<div class="tabs" role="tablist">${T.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="adTab" data-v="${k}">${l}</button>`).join('')}</div>`
-    + ({ people: adPeople, cohorts: adCohorts, shift: adShift, perm: adPerm, data: adData }[tab])();
+    + ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, perm: adPerm, data: adData }[tab])();
 };
 ACT.adTab = el => { UI.adTab = el.dataset.v; render(); };
 function adPeople() {

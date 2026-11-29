@@ -2,7 +2,7 @@ import pathlib,sys
 base=pathlib.Path(__file__).resolve().parent
 src=base/'src'
 css=(src/'style.css').read_text(encoding='utf-8')
-js='\n'.join((src/f).read_text(encoding='utf-8') for f in ['db.js','core.js','ui.js','cases.js','reports.js','shifts.js','courses.js','admin.js','export.js','main.js'])
+js='\n'.join((src/f).read_text(encoding='utf-8') for f in ['db.js','core.js','ui.js','cases.js','reports.js','shifts.js','courses.js','admin.js','hr.js','export.js','main.js'])
 assert '</script' not in js.lower()
 html=f'''<!DOCTYPE html>
 <html lang="zh-Hant-TW">

@@ -38,7 +38,7 @@ p{margin:0}
 .stamp.deal{color:#fff;background:var(--red);border-color:var(--red)}
 .tag{display:inline-block;font-size:13px;line-height:22px;padding:0 8px;border-radius:4px;background:var(--panel2);white-space:nowrap}
 .tag.red{background:var(--redbg);color:var(--red)}
-.t-hot{color:var(--hot)}.t-warm{color:var(--warm)}.t-cold{color:var(--cold)}
+.t-hot{color:var(--hot)}.t-warm{color:var(--warm)}.t-cold{color:var(--cold)}.t-ok{color:var(--ok)}
 .tp{display:inline-flex;align-items:center;gap:3px;font-size:13px;font-weight:700;white-space:nowrap}
 .tp i{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block}
 
@@ -466,3 +466,23 @@ a.lname{color:var(--slate)}
 .imp th{position:sticky;top:0;background:var(--bg);z-index:1}
 .imp td:nth-child(2){white-space:nowrap}
 .imp .stamp{display:inline-block;line-height:22px}
+
+/* ── 人事檢核表 ── */
+.hr-card{margin-bottom:14px}
+.hr-head{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;cursor:pointer;text-align:left;color:inherit;font:inherit}
+.hr-head:hover .hr-title{color:var(--red)}
+.hr-caret{width:1em;color:var(--mute);font-size:13px}
+.hr-title{font:700 18px/1.2 'Noto Serif TC',serif}
+.hr-tbl th.hr-cell{writing-mode:horizontal-tb;font-size:13px;text-align:center;min-width:5.2em;line-height:1.3}
+.hr-tbl td.hr-cell{text-align:center}
+.hr-tbl tfoot td{border-top:2px solid var(--line);font-size:13px;text-align:center}
+.hr-box{display:inline-flex;cursor:pointer;padding:4px}
+.hr-box input{position:absolute;opacity:0;width:0;height:0}
+.hr-box span{display:block;width:20px;height:20px;border:1.5px solid var(--line);border-radius:5px;background:var(--bg);position:relative}
+.hr-box input:checked+span{background:var(--ok);border-color:var(--ok)}
+.hr-box input:checked+span::after{content:'';position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.hr-box input:focus-visible+span{outline:2px solid var(--red);outline-offset:2px}
+
+/* ── 營業員課程報名 ── */
+.lic-on{border-color:var(--ok)}
+.tag.ok{background:var(--okbg);color:var(--ok)}
