@@ -106,7 +106,9 @@ function shell(inner, r) {
   return `<header class="top"><a class="brand" href="#home">${seal('實')}<div><b>房仲實戰學院</b><br><span>學員系統</span></div></a>
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
-    <div class="proto">原型示範版：資料為範例，只存在這台瀏覽器。</div></nav>
+    <div class="proto">${MODE === 'live'
+      ? `☁️ 雲端模式・${esc(ME.id)}：身分已通過雲端驗證。`
+      : '原型示範版：資料為範例，只存在這台瀏覽器。'}</div></nav>
     <main id="main">${inner}</main></div>`;
 }
 let lastRoute = '';
