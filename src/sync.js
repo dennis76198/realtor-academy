@@ -268,6 +268,16 @@ SYNC.push = async function () {
     }
     if (upd.length) { const r = await c.from('profiles').upsert(upd); if (r.error) throw new Error('人員：' + r.error.message); }
 
+    /* 本機移除的人也要從雲端刪掉，否則下一次 pull 又整批長回來。
+       auth 帳號留著不動 —— 刪 auth 使用者要 service_role，得走 Edge
+       Function；profiles 刪掉之後那個帳號已經登不進系統（登入會查不到
+       profile 而被擋下），資料也不再出現。 */
+    const goneNos = prev.users.filter(a => a._uuid && !now.users.some(b => b.id === a.id)).map(a => a._uuid);
+    if (goneNos.length) {
+      const r = await c.from('profiles').delete().in('id', goneNos);
+      if (r.error) throw new Error('移除人員：' + r.error.message);
+    }
+
     /* 營業員課程 */
     const licRows = now.lic.map(x => ({
       id: x.id, title: x.title, date: x.date, date_end: x.dateEnd || null,

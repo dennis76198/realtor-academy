@@ -15,12 +15,18 @@ document.addEventListener('click', e => {
 function showActErr(err) {
   console.error(err);
   const m = (err && (err.message || err.error_description)) || String(err);
+  // 只有訊息沒有位置的話，等於還是要用猜的。把堆疊一起帶出來。
+  const stack = (err && err.stack) ? String(err.stack).split('\n').slice(0, 6).join('\n') : '';
+  LAST_ERR = m + (stack ? '\n\n' + stack : '');
   try {
     modal('這個動作出錯了', `<div class="syncerr">${esc(m)}</div>
-      <p style="font-size:14px;margin-top:10px">資料沒有被改動。把這段訊息給工程師就能定位問題。</p>
-      <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+      ${stack ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px;color:var(--mute)">出錯的位置</summary><pre class="syncerr" style="white-space:pre-wrap;margin-top:6px">${esc(stack)}</pre></details>` : ''}
+      <p style="font-size:14px;margin-top:10px">資料沒有被改動。按「複製錯誤訊息」貼給工程師就能直接定位。</p>
+      <div class="foot"><button class="btn" data-act="copyErr">複製錯誤訊息</button><button class="btn pri" data-act="closeModal">知道了</button></div>`);
   } catch (e) { alert('出錯了：' + m); }
 }
+let LAST_ERR = '';
+ACT.copyErr = () => copyText(LAST_ERR || '(沒有錯誤訊息)');
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });

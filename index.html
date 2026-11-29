@@ -929,6 +929,16 @@ SYNC.push = async function () {
     }
     if (upd.length) { const r = await c.from('profiles').upsert(upd); if (r.error) throw new Error('人員：' + r.error.message); }
 
+    /* 本機移除的人也要從雲端刪掉，否則下一次 pull 又整批長回來。
+       auth 帳號留著不動 —— 刪 auth 使用者要 service_role，得走 Edge
+       Function；profiles 刪掉之後那個帳號已經登不進系統（登入會查不到
+       profile 而被擋下），資料也不再出現。 */
+    const goneNos = prev.users.filter(a => a._uuid && !now.users.some(b => b.id === a.id)).map(a => a._uuid);
+    if (goneNos.length) {
+      const r = await c.from('profiles').delete().in('id', goneNos);
+      if (r.error) throw new Error('移除人員：' + r.error.message);
+    }
+
     /* 營業員課程 */
     const licRows = now.lic.map(x => ({
       id: x.id, title: x.title, date: x.date, date_end: x.dateEnd || null,
@@ -3553,12 +3563,18 @@ document.addEventListener('click', e => {
 function showActErr(err) {
   console.error(err);
   const m = (err && (err.message || err.error_description)) || String(err);
+  // 只有訊息沒有位置的話，等於還是要用猜的。把堆疊一起帶出來。
+  const stack = (err && err.stack) ? String(err.stack).split('\n').slice(0, 6).join('\n') : '';
+  LAST_ERR = m + (stack ? '\n\n' + stack : '');
   try {
     modal('這個動作出錯了', `<div class="syncerr">${esc(m)}</div>
-      <p style="font-size:14px;margin-top:10px">資料沒有被改動。把這段訊息給工程師就能定位問題。</p>
-      <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+      ${stack ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px;color:var(--mute)">出錯的位置</summary><pre class="syncerr" style="white-space:pre-wrap;margin-top:6px">${esc(stack)}</pre></details>` : ''}
+      <p style="font-size:14px;margin-top:10px">資料沒有被改動。按「複製錯誤訊息」貼給工程師就能直接定位。</p>
+      <div class="foot"><button class="btn" data-act="copyErr">複製錯誤訊息</button><button class="btn pri" data-act="closeModal">知道了</button></div>`);
   } catch (e) { alert('出錯了：' + m); }
 }
+let LAST_ERR = '';
+ACT.copyErr = () => copyText(LAST_ERR || '(沒有錯誤訊息)');
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
