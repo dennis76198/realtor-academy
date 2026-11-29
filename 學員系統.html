@@ -3176,12 +3176,13 @@ ACT.impGo = async () => {
 
   /* 雲端模式：真的去 Supabase 建帳號。少了這一步，匯入的人只存在本機，
      下一次 pull 就會被雲端那份覆蓋掉 —— 學員「過一陣子就消失」的原因。 */
+  reindex();   // ⚠️ 新人是 DB.users.push 進去的，索引要先更新，否則下面查不到
   let cloudErr = '';
   if (MODE === 'live' && SYNC.on) {
-    const need = live.filter(it => it.status === 'new').map(it => {
-      const u = IX.u.get(it.uid);
-      return { student_no: u.id, name: u.name, role: u.role, cohort_id: u.cohort || null, is_leader: !!u.isLeader };
-    });
+    const need = live.filter(it => it.status === 'new')
+      .map(it => IX.u.get(it.uid))
+      .filter(Boolean)
+      .map(u => ({ student_no: u.id, name: u.name, role: u.role, cohort_id: u.cohort || null, is_leader: !!u.isLeader }));
     if (need.length) {
       const t = document.createElement('div'); t.className = 'toast busy';
       t.textContent = `正在建立 ${need.length} 個雲端帳號…`; document.body.appendChild(t);
