@@ -1,0 +1,364 @@
+/* ========== 後台管理 ========== */
+V.admin = () => {
+  const tab = UI.adTab || 'people';
+  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']];
+  return ph('後台管理', '設定人員身分、組長、梯次與排班規則。院長與秘書可以使用。')
+    + `<div class="tabs" role="tablist">${T.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="adTab" data-v="${k}">${l}</button>`).join('')}</div>`
+    + ({ people: adPeople, cohorts: adCohorts, shift: adShift, perm: adPerm, data: adData }[tab])();
+};
+ACT.adTab = el => { UI.adTab = el.dataset.v; render(); };
+function adPeople() {
+  const F = UI.adF || (UI.adF = { co: '', role: '', q: '' });
+  let us = DB.users.slice();
+  if (F.role) us = us.filter(u => F.role === 'leader' ? isStu(u) && u.isLeader : u.role === F.role);
+  if (F.co) us = us.filter(u => u.cohort === F.co);
+  if (F.q.trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
+  us.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (a.cohort || '').localeCompare(b.cohort || '') || a.id.localeCompare(b.id));
+  const row = u => {
+    const ed = can(ME, 'editUser', u), dis = ed ? '' : ' disabled', st = isStu(u);
+    const roles = ROLE_ORDER.filter(r => r !== 'dean' || can(ME, 'setDean'));
+    return `<tr><td class="nw"><b>${esc(u.id)}</b></td><td class="nw">${esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
+     <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
+     <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? esc(u.groupName) : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
+     <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
+     <td>${st && !u.isLeader ? `<select aria-label="${esc(u.name)} 的小組" data-chg="uGrp" data-id="${esc(u.id)}"${dis}>${opt('', '未分組', u.leaderId)}${leadersOf(u.cohort).map(l => opt(l.id, `${l.groupName}（${l.name}）`, u.leaderId)).join('')}</select>` : st ? '<span class="mute">組長本人</span>' : '<span class="mute">—</span>'}</td>
+     <td class="nw">${ed ? `<button class="btn sm ghost" data-act="resetPw" data-id="${esc(u.id)}">重設密碼</button>${u.id !== ME.id ? `<button class="btn sm ghost danger" data-act="delUser" data-id="${esc(u.id)}">移除</button>` : ''}` : ''}</td></tr>`;
+  };
+  return `<div class="imp-card" data-xdrop="roster"><span class="lic link">${ico('up')}</span><div style="flex:1 1 260px"><b>用 Excel 匯入名單</b><p>把 Excel（.xlsx、.xls）或 CSV 拖到這裡，系統會自動建好帳號、梯次和小組，匯入前會先讓你確認。</p></div><label class="btn pri" style="cursor:pointer">${ico('up')}選擇 Excel 檔<input type="file" class="sr" accept=".xlsx,.xls,.csv" data-chg="impFile"></label><button class="btn" data-act="impTpl">${ico('down')}下載範本</button></div>
+   <div class="row" style="margin-bottom:12px"><select id="adCo" data-chg="adF" data-k="co" aria-label="梯次">${opt('', '全部梯次', F.co)}${DB.cohorts.map(c => opt(c.id, c.name, F.co)).join('')}</select>
+    <select id="adRole" data-chg="adF" data-k="role" aria-label="身分">${opt('', '全部身分', F.role)}${ROLE_ORDER.map(r => opt(r, ROLES[r].n, F.role)).join('')}${opt('leader', '組長', F.role)}</select>
+    <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
+   <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
+   <div class="scroll"><table class="tbl mid"><thead><tr><th>編號</th><th>姓名</th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
+}
+CHG.adF = el => { UI.adF[el.dataset.k] = el.value; render(); };
+let adT = 0;
+INP.adq = el => { UI.adF.q = el.value; clearTimeout(adT); adT = setTimeout(rerender, 250); };
+const U = el => IX.u.get(el.dataset.id);
+CHG.uRole = async el => {
+  const u = U(el), r = el.value;
+  if (!can(ME, 'editUser', u) || (r === 'dean' && !can(ME, 'setDean'))) { render(); return; }
+  if (u.role === 'student' && r !== 'student') {
+    if (!(await askConfirm(`把 ${esc(u.name)} 改為「${ROLES[r].n}」？他的學員資料（案件、排班）會保留，但不再列入小組統計。`, '確定修改', false))) { render(); return; }
+    if (u.isLeader) dropLeader(u);
+    u.leaderId = null; u.isLeader = false;
+  }
+  if (r === 'student' && !u.cohort) u.cohort = latestCohort();
+  u.role = r; save(); render(); toast(`${u.name} 已改為${ROLES[r].n}`);
+  if (u === ME && route() !== location.hash.slice(1)) location.hash = 'home';
+};
+function dropLeader(u) { DB.users.forEach(m => { if (m.leaderId === u.id) m.leaderId = null; }); u.isLeader = false; delete u.groupName; }
+const planOf = co => (DB.groupPlan[co] || (DB.groupPlan[co] = []));
+const groupNamesOf = co => [...leadersOf(co).map(l => l.groupName), ...(DB.groupPlan[co] || [])];
+function unplan(co, name) { const a = DB.groupPlan[co]; const i = a ? a.indexOf(name) : -1; if (i >= 0) a.splice(i, 1); }
+CHG.uLeader = async el => {
+  const u = U(el);
+  if (el.checked) {
+    const plan = DB.groupPlan[u.cohort] || [];
+    const ov = modal('設為組長', `<form data-form="mkLeader" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}・${esc(coName(u.cohort))}</p>
+     ${plan.length ? `<div><b style="font-size:14px">${esc(coName(u.cohort))}設定好、還沒有組長的小組</b><div class="pres" style="margin-top:6px">${plan.map(n => `<button type="button" class="chip" data-act="pickG" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''}
+     <label class="f">帶哪一組<span>${plan.length ? '點上面的組名，或自己輸入新組名' : '這一梯還沒有預設組名，可以直接輸入，或先到「梯次與分組」設定'}</span><input name="g" id="mkG" required value="${esc(plan[0] || u.name[0] + '組')}" autocomplete="off"></label>
+     <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">設為組長</button></div></form>`, { onClose: render });
+    ov.querySelector('[data-act=closeModal]').addEventListener('click', () => setTimeout(render, 0));
+  } else {
+    const n = studentsOf({ leader: u.id }).length - 1;
+    if (await askConfirm(`取消 ${esc(u.name)} 的組長身分？「${esc(u.groupName)}」會保留組名${n > 0 ? `，${n} 位組員會變成未分組` : ''}。`, '取消組長')) { const g = u.groupName; dropLeader(u); u.leaderId = null; planOf(u.cohort).push(g); save(); toast('已取消組長'); }
+    render();
+  }
+};
+ACT.pickG = el => { const f = el.closest('form'); f.g.value = el.dataset.v; };
+FORMS.mkLeader = f => {
+  const u = IX.u.get(f.id.value), g = f.g.value.trim();
+  if (leadersOf(u.cohort).some(l => l.groupName === g && l.id !== u.id)) return toast(`${coName(u.cohort)}已經有「${g}」了，換一個組名`);
+  u.isLeader = true; u.groupName = g; u.leaderId = u.id; unplan(u.cohort, g);
+  save(); closeModal(); render(); toast(`${u.name} 成為 ${g} 的組長`);
+};
+CHG.uCo = async el => { const u = U(el); if (u.isLeader && !(await askConfirm(`${esc(u.name)} 是組長，換梯次會一起移動「${esc(u.groupName)}」的組員嗎？選「取消」則不變更。`, '一起移動', false))) { render(); return; } const old = u.id; u.cohort = el.value; if (u.isLeader) DB.users.forEach(m => { if (m.leaderId === old) m.cohort = el.value; }); else u.leaderId = null; DB.listings.forEach(l => { const o = IX.u.get(l.uid); if (o) l.cohort = o.cohort; }); save(); render(); };
+CHG.uGrp = el => { const u = U(el); u.leaderId = el.value || null; save(); toast(el.value ? `已分到 ${IX.u.get(el.value).groupName}` : '已設為未分組'); };
+ACT.resetPw = el => { const u = U(el); modal('重設密碼', `<form data-form="rpw" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}（${esc(u.id)}）</p><label class="f">新密碼<input name="pw" id="rpwI" required minlength="4" value="1234"></label><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">重設</button></div></form>`); };
+FORMS.rpw = f => { IX.u.get(f.id.value).pw = f.pw.value; save(); closeModal(); toast('已重設密碼，請轉告本人'); };
+ACT.delUser = async el => { const u = U(el); const n = (IX.byUser.get(u.id) || []).length; if (await askConfirm(`移除 ${esc(u.name)}（${esc(u.id)}）？${n ? `他的 ${n} 件案件與排班也會一起刪除，` : ''}這個動作無法復原。`, '移除')) { if (u.isLeader) dropLeader(u); DB.users = DB.users.filter(x => x !== u); DB.listings = DB.listings.filter(l => l.uid !== u.id); DB.shifts = DB.shifts.filter(s => s.uid !== u.id); save(); render(); toast('已移除'); } };
+function nextId(role, co) {
+  if (role === 'student') { const n = co.replace('c', ''); const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(n + '-')).map(u => Number(u.id.split('-')[1]) || 0)); return `${n}-${String(max + 1).padStart(3, '0')}`; }
+  const p = { dean: 'A', secretary: 'S', ta: 'T', guardian: 'G', legal: 'L' }[role]; const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(p) && /^\D\d+$/.test(u.id)).map(u => Number(u.id.slice(1)))); return p + String(max + 1).padStart(3, '0');
+}
+ACT.addUser = () => {
+  const co = UI.adF.co || latestCohort();
+  modal('新增人員', `<form data-form="addUser" style="display:grid;gap:12px"><div class="grid2">
+   <label class="f">身分<select name="role" id="auR" data-chg="auId">${ROLE_ORDER.filter(r => r !== 'dean' || can(ME, 'setDean')).map(r => opt(r, ROLES[r].n, 'student')).join('')}</select></label>
+   <label class="f">梯次<span>學員才需要</span><select name="cohort" id="auC" data-chg="auId">${DB.cohorts.map(c => opt(c.id, c.name, co)).join('')}</select></label>
+   <label class="f">編號<input name="id" id="auI" required value="${esc(nextId('student', co))}"></label><label class="f">姓名<input name="name" id="auN" required></label>
+   <label class="f">初始密碼<input name="pw" required minlength="4" value="1234"></label></div>
+   <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">新增</button></div></form>`);
+  $('#auN').focus();
+};
+CHG.auId = () => { $('#auI').value = nextId($('#auR').value, $('#auC').value); };
+FORMS.addUser = f => {
+  const id = f.id.value.trim();
+  if (DB.users.some(u => u.id.toUpperCase() === id.toUpperCase())) return toast('這個編號已經有人使用');
+  const u = { id, pw: f.pw.value, name: f.name.value.trim(), role: f.role.value };
+  if (u.role === 'student') Object.assign(u, { cohort: f.cohort.value, isLeader: false, leaderId: null });
+  DB.users.push(u); save(); closeModal(); render(); toast(`已新增 ${u.name}，請告知編號 ${u.id} 與密碼`);
+};
+function adCohorts() {
+  return `<p class="mute" style="font-size:14px;margin-bottom:12px">每一梯可以先設定小組名稱，再替每一組指定組長。學員登入後選組長，就會分到那一組。</p><div style="display:grid;gap:14px">${DB.cohorts.slice().reverse().map(c => {
+    const st = studentsOf({ cohort: c.id }), ls = leadersOf(c.id), plan = DB.groupPlan[c.id] || [], un = st.filter(u => !u.leaderId);
+    const cand = st.filter(u => !u.isLeader).sort((a, b) => a.name.localeCompare(b.name));
+    const sel = (cur, g) => `<select aria-label="${esc(g)} 的組長" data-chg="setGL" data-co="${c.id}" data-g="${esc(g)}" style="min-width:10em">${opt('', '尚未指定組長', cur ? cur.id : '')}${cur ? opt(cur.id, cur.name, cur.id) : ''}${cand.map(u => opt(u.id, `${u.name}（${u.leaderId ? grpName(u) : '未分組'}）`, '')).join('')}</select>`;
+    const btns = g => `<button class="btn sm ghost" data-act="renameG" data-co="${c.id}" data-g="${esc(g)}">改名</button><button class="btn sm ghost danger" data-act="delG" data-co="${c.id}" data-g="${esc(g)}">刪除</button>`;
+    const rows = ls.map(l => { const m = studentsOf({ leader: l.id }); return `<tr><td class="nw"><b>${esc(l.groupName)}</b></td><td>${sel(l, l.groupName)}</td><td class="num">${m.length}</td><td style="font-size:14px">${m.filter(x => x !== l).map(x => esc(x.name)).join('、') || '<span class="mute">還沒有組員</span>'}</td><td class="nw">${btns(l.groupName)}</td></tr>`; }).join('')
+      + plan.map(g => `<tr><td class="nw"><b>${esc(g)}</b></td><td>${sel(null, g)}</td><td class="num">0</td><td class="mute" style="font-size:14px">指定組長後，學員才選得到這一組</td><td class="nw">${btns(g)}</td></tr>`).join('')
+      + (un.length ? `<tr><td class="mute">未分組</td><td></td><td class="num">${un.length}</td><td style="font-size:14px">${un.map(x => esc(x.name)).join('、')}</td><td></td></tr>` : '');
+    return `<section class="card"><div class="row">${seal(c.name[1], 'fill')}<div><h3 style="font:700 20px/1.2 'Noto Serif TC',serif">${esc(c.name)}</h3><span class="mute" style="font-size:14px">${md(c.start)}–${md(c.end)}・${st.length} 位學員・${ls.length + plan.length} 組${plan.length ? `（${plan.length} 組還沒組長）` : ''}${un.length ? `・<b class="t-hot">${un.length} 人未分組</b>` : ''}</span></div><button class="btn sm ghost" style="margin-left:auto" data-act="editCo" data-id="${c.id}">編輯梯次</button></div>
+     <div class="scroll" style="margin-top:10px"><table class="tbl mid"><thead><tr><th>小組名稱</th><th>組長</th><th class="num">人數</th><th>組員</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="mute">還沒有小組，先在下面新增小組名稱</td></tr>'}</tbody></table></div>
+     <form data-form="addG" class="row" style="margin-top:10px;flex-wrap:nowrap"><input type="hidden" name="co" value="${c.id}"><input name="g" id="addG-${c.id}" placeholder="新小組名稱，例如：衝刺組" required style="flex:0 1 280px" aria-label="${esc(c.name)} 新小組名稱"><button class="btn sm">＋ 新增小組</button></form></section>`;
+  }).join('')}</div><div style="margin-top:14px"><button class="btn pri" data-act="addCo">＋ 新增梯次</button></div>`;
+}
+FORMS.addG = f => {
+  const co = f.co.value, g = f.g.value.trim(); if (!g) return;
+  if (groupNamesOf(co).includes(g)) return toast(`${coName(co)}已經有「${g}」了`);
+  planOf(co).push(g); save(); render(); toast(`已新增「${g}」，記得指定組長`); $('#addG-' + co)?.focus();
+};
+CHG.setGL = async el => {
+  const co = el.dataset.co, g = el.dataset.g, v = el.value, cur = leadersOf(co).find(l => l.groupName === g);
+  if (cur && v === cur.id) return;
+  if (!v) {
+    const n = studentsOf({ leader: cur.id }).length - 1;
+    if (!(await askConfirm(`取消 ${esc(cur.name)} 的組長身分？「${esc(g)}」會保留組名${n > 0 ? `，${n} 位組員會變成未分組` : ''}。`, '取消組長'))) { render(); return; }
+    dropLeader(cur); cur.leaderId = null; planOf(co).push(g);
+  } else {
+    const x = IX.u.get(v);
+    if (cur) { DB.users.forEach(m => { if (m.leaderId === cur.id) m.leaderId = x.id; }); cur.isLeader = false; delete cur.groupName; cur.leaderId = x.id; }
+    else unplan(co, g);
+    Object.assign(x, { isLeader: true, groupName: g, leaderId: x.id });
+  }
+  save(); render(); toast(v ? `${uName(v)} 是「${g}」的組長了${cur ? `，原組員一起轉給他` : ''}` : `已取消組長，「${g}」保留組名`);
+};
+ACT.renameG = el => modal('小組改名', `<form data-form="rnG" style="display:grid;gap:12px"><input type="hidden" name="co" value="${esc(el.dataset.co)}"><input type="hidden" name="old" value="${esc(el.dataset.g)}"><label class="f">${esc(coName(el.dataset.co))}・小組名稱<input name="g" id="rnI" required value="${esc(el.dataset.g)}"></label><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">儲存</button></div></form>`);
+FORMS.rnG = f => {
+  const co = f.co.value, old = f.old.value, g = f.g.value.trim();
+  if (g !== old && groupNamesOf(co).includes(g)) return toast(`${coName(co)}已經有「${g}」了`);
+  const l = leadersOf(co).find(x => x.groupName === old);
+  if (l) l.groupName = g; else { const a = planOf(co), i = a.indexOf(old); if (i >= 0) a[i] = g; }
+  save(); closeModal(); render(); toast('已改名');
+};
+ACT.delG = async el => {
+  const co = el.dataset.co, g = el.dataset.g, l = leadersOf(co).find(x => x.groupName === g);
+  const n = l ? studentsOf({ leader: l.id }).length : 0;
+  if (!(await askConfirm(`刪除「${esc(g)}」？${l ? `組長 ${esc(l.name)} 和組員共 ${n} 人會變成未分組。` : ''}`, '刪除'))) return;
+  if (l) { dropLeader(l); l.leaderId = null; } else unplan(co, g);
+  save(); render(); toast(`已刪除「${g}」`);
+};
+const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];
+function coForm(c) { const n = DB.cohorts.length + 1; return `<form data-form="co" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(c?.id || '')}"><div class="grid2"><label class="f full">名稱<input name="name" id="coN" required value="${esc(c?.name || `第${CN_NUM[n] || n}梯`)}"></label><label class="f">開訓日<input type="date" name="start" required value="${esc(c?.start || TODAY_S)}"></label><label class="f">結訓日<input type="date" name="end" required value="${esc(c?.end || ymd(addDays(TODAY, 63)))}"></label></div><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">儲存</button></div></form>`; }
+ACT.addCo = () => modal('新增梯次', coForm(null));
+ACT.editCo = el => modal('編輯梯次', coForm(IX.c.get(el.dataset.id)));
+FORMS.co = f => { const d = { name: f.name.value.trim(), start: f.start.value, end: f.end.value }; if (f.id.value) Object.assign(IX.c.get(f.id.value), d); else DB.cohorts.push({ id: 'c' + (Math.max(0, ...DB.cohorts.map(c => Number(c.id.slice(1)) || 0)) + 1), ...d }); save(); closeModal(); render(); toast('已儲存梯次'); };
+function adShift() {
+  const S = DB.settings.shift;
+  return `<form class="card" data-form="shiftSet" style="display:grid;gap:14px;max-width:720px"><div class="grid2">
+   <label class="f">開放登記的月份<input type="month" name="month" required value="${esc(S.month)}"></label>
+   <label class="f">登記截止日<input type="date" name="deadline" required value="${esc(S.deadline)}"></label>
+   <label class="f">最早可登記<select name="from">${timeOpts(S.from, '06:00', '23:00')}</select></label><label class="f">最晚可登記<select name="to">${timeOpts(S.to, '06:00', '23:30')}</select></label></div>
+   <div><b style="font-size:14px">總表時段欄位</b><p class="mute" style="font-size:13.5px">排班大總表依這些時段分欄，學員登記時也會出現成快捷按鈕。</p>
+   <div style="display:grid;gap:8px;margin-top:8px">${S.blocks.map((b, i) => `<div class="row" style="flex-wrap:nowrap"><select name="bs${i}" aria-label="時段 ${i + 1} 開始">${timeOpts(b[0], '06:00', '23:30')}</select><span>到</span><select name="be${i}" aria-label="時段 ${i + 1} 結束">${timeOpts(b[1], '06:00', '23:30')}</select><button type="button" class="btn sm ghost danger" data-act="delBlock" data-i="${i}">移除</button></div>`).join('')}</div>
+   <button type="button" class="btn sm" style="margin-top:8px" data-act="addBlock">＋ 新增時段</button></div>
+   <div><button class="btn pri">儲存設定</button></div></form>`;
+}
+function readBlocks(f) { const S = DB.settings.shift; return S.blocks.map((b, i) => [f['bs' + i]?.value || b[0], f['be' + i]?.value || b[1]]); }
+ACT.addBlock = () => { const S = DB.settings.shift; const f = $('[data-form=shiftSet]'); S.blocks = readBlocks(f); const last = S.blocks[S.blocks.length - 1] || ['18:00', '18:00']; S.blocks.push([last[1], fromMin(Math.min(toMin(last[1]) + 180, 23 * 60 + 30))]); render(); };
+ACT.delBlock = el => { const S = DB.settings.shift; S.blocks = readBlocks($('[data-form=shiftSet]')); if (S.blocks.length <= 1) return toast('至少保留一個時段'); S.blocks.splice(Number(el.dataset.i), 1); render(); };
+FORMS.shiftSet = f => {
+  const bl = readBlocks(f).filter(b => toMin(b[1]) > toMin(b[0])).sort((a, b) => toMin(a[0]) - toMin(b[0]));
+  if (!bl.length) return toast('時段的結束時間要晚於開始時間');
+  Object.assign(DB.settings.shift, { month: f.month.value, deadline: f.deadline.value, from: f.from.value, to: f.to.value, blocks: bl });
+  UI.bd = null; UI.shM = null; save(); render(); toast('排班設定已儲存');
+};
+function adPerm() {
+  const cols = ['院長', '秘書', '助教', '守護長', '法務長', '組長', '學員'];
+  return `<p class="mute" style="margin-bottom:10px;font-size:14px">原型目前的權限安排，依規格「秘書原則上與院長相同」，只差不能動院長帳號。哪裡要調整跟我說。</p><div class="scroll"><table class="tbl"><thead><tr><th>功能</th>${cols.map(c => `<th style="text-align:center">${c}</th>`).join('')}</tr></thead><tbody>${PERM_TABLE.map(([f, v]) => `<tr><td>${f}</td>${v.map(x => `<td style="text-align:center">${x ? '<b class="t-hot" aria-label="可以">●</b>' : '<span class="mute" aria-label="不行">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function adData() {
+  return `<div class="grid2" style="align-items:start"><div class="card"><b>重設示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把所有資料還原成一開始的範例（這台瀏覽器裡的修改會清掉）。</p><button class="btn danger" data-act="resetDemo">重設示範資料</button></div>
+   <div class="card"><b>匯出全部資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">下載目前所有資料（JSON），之後搬到正式平台時可以直接匯入。</p><button class="btn" data-act="exportJson">${ico('down')}下載 JSON</button></div></div>`;
+}
+ACT.resetDemo = async () => { if (await askConfirm('把所有資料還原成範例？這台瀏覽器裡的修改都會清掉。', '重設')) { const id = ME.id; resetDemo(); ME = IX.u.get(id) || IX.u.get('A001'); UI.rv = UI.rp = UI.bl = UI.bd = null; render(); toast('已重設示範資料'); } };
+ACT.exportJson = () => saveText(`房仲實戰學院_資料_${TODAY_S}.json`, JSON.stringify(DB, null, 1));
+
+/* ========== 用 Excel 匯入名單 ========== */
+let XLSX_P = null;
+function loadXLSX() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (!XLSX_P) XLSX_P = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = () => res(window.XLSX); s.onerror = () => { XLSX_P = null; rej(new Error('xlsxlib')); }; document.head.appendChild(s); });
+  return XLSX_P;
+}
+const HEAD = { id: ['編號', '學員編號', '學號', '帳號', 'id'], name: ['姓名', '名字', '學員姓名', 'name'], role: ['身分', '身份', '角色', '職稱', '職務'], cohort: ['梯次', '期別', '梯', '班別', '期數'], group: ['小組', '組別', '組名', '組', '所屬小組'], leader: ['組長'], phone: ['手機', '電話', '聯絡電話', '手機號碼', '行動電話'], pw: ['密碼', '初始密碼'] };
+function mapHeader(row) { const m = {}; row.forEach((h, i) => { const t = String(h).trim().toLowerCase().replace(/\s/g, ''); for (const [k, syn] of Object.entries(HEAD)) if (m[k] == null && syn.includes(t)) m[k] = i; }); return m; }
+const CNUM = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+function cnToNum(t) { if (/^\d+$/.test(t)) return Number(t); if (t === '十') return 10; let m = t.match(/^十([一二三四五六七八九])$/); if (m) return 10 + CNUM[m[1]]; m = t.match(/^([一二三四五六七八九])十([一二三四五六七八九])?$/); if (m) return CNUM[m[1]] * 10 + (m[2] ? CNUM[m[2]] : 0); return CNUM[t] || null; }
+function cohortNo(s) { const m = String(s).replace(/\s/g, '').match(/([0-9]+|[一二三四五六七八九十]+)/); return m ? cnToNum(m[1]) : null; }
+function findCohort(t) { const ex = DB.cohorts.find(c => c.name === t); if (ex) return ex.id; const n = cohortNo(t); const c = n && DB.cohorts.find(x => cohortNo(x.name) === n); return c ? c.id : null; }
+const ROLE_TXT = { 學員: 'student', 學生: 'student', 組長: 'leader', 小組長: 'leader', 助教: 'ta', 秘書: 'secretary', 守護長: 'guardian', 法務長: 'legal', 院長: 'dean' };
+const YES = /^(是|y|yes|v|✓|o|1|組長)$/i, NO = /^(否|n|no|x|0)$/i;
+const sheetRows = (X, wb, n) => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false, blankrows: false });
+function planImport(rows) {
+  const hi = rows.findIndex((r, i) => i < 10 && mapHeader(r).name != null);
+  if (hi < 0) return { error: '找不到「姓名」這一欄。請確認最上面有一列欄位名稱，例如：編號、姓名、身分、梯次、小組。可以先下載範本照著填。' };
+  const H = mapHeader(rows[hi]), cell = (r, k) => H[k] == null ? '' : String(r[H[k]] ?? '').trim();
+  const items = [], newCo = new Map(), seenId = new Set(), seenKey = new Set();
+  rows.slice(hi + 1).forEach((r, i) => {
+    if (r.every(v => !String(v).trim())) return;
+    const it = { line: hi + i + 2, name: cell(r, 'name'), id: cell(r, 'id').toUpperCase(), roleTxt: cell(r, 'role'), coTxt: cell(r, 'cohort'), group: cell(r, 'group'), leaderTxt: cell(r, 'leader'), phone: cell(r, 'phone'), pw: cell(r, 'pw'), msgs: [], status: 'new' };
+    items.push(it);
+    if (!it.name) { it.status = 'error'; it.msgs.push('沒有姓名'); return; }
+    let role = it.roleTxt ? ROLE_TXT[it.roleTxt.replace(/\s/g, '')] : 'student';
+    if (!role) { it.msgs.push(`看不懂身分「${it.roleTxt}」，先當學員`); role = 'student'; }
+    it.isLeader = role === 'leader' || YES.test(it.leaderTxt);
+    it.role = role === 'leader' ? 'student' : role;
+    if (it.role === 'dean' && !can(ME, 'setDean')) { it.status = 'error'; it.msgs.push('只有院長可以建立院長帳號'); return; }
+    if (it.role === 'student') {
+      if (!it.coTxt) { it.status = 'error'; it.msgs.push('學員要填梯次'); return; }
+      it.cohort = findCohort(it.coTxt);
+      if (!it.cohort) { const n = cohortNo(it.coTxt); const nm = n ? `第${CN_NUM[n] || n}梯` : it.coTxt; it.cohort = 'new:' + nm; newCo.set(nm, 1); }
+    } else it.isLeader = false;
+    if (it.id) {
+      if (seenId.has(it.id)) { it.status = 'error'; it.msgs.push('編號在檔案裡重複'); return; }
+      seenId.add(it.id);
+      const ex = DB.users.find(u => u.id.toUpperCase() === it.id);
+      if (ex) { if (!can(ME, 'editUser', ex)) { it.status = 'error'; it.msgs.push('不能修改院長帳號'); return; } it.status = 'update'; it.exist = ex.id; it.id = ex.id; }
+    } else {
+      const key = it.name + '|' + (it.cohort || it.role);
+      if (seenKey.has(key)) { it.status = 'skip'; it.msgs.push('檔案裡重複出現'); return; }
+      seenKey.add(key);
+      const ex = DB.users.find(u => u.name === it.name && (it.role === 'student' ? u.cohort === it.cohort : u.role === it.role));
+      if (ex) { it.status = 'skip'; it.exist = ex.id; it.msgs.push(`系統已有 ${ex.id}，略過（要更新請填編號）`); }
+    }
+  });
+  const ok = items.filter(it => it.status === 'new' || it.status === 'update');
+  const fileLeaders = new Map(), lk = (c, g) => c + '|' + g;
+  ok.filter(it => it.role === 'student' && it.isLeader).forEach(it => {
+    if (!it.group) it.group = it.name[0] + '組';
+    const k = lk(it.cohort, it.group);
+    if (fileLeaders.has(k) || leadersOf(it.cohort).some(l => l.groupName === it.group && l.id !== it.exist)) { it.msgs.push(`這一梯已經有「${it.group}」的組長，這列改成組員`); it.isLeader = false; }
+    else fileLeaders.set(k, it);
+  });
+  ok.filter(it => it.role === 'student' && !it.isLeader).forEach(it => {
+    const want = it.group || (it.leaderTxt && !YES.test(it.leaderTxt) && !NO.test(it.leaderTxt) ? it.leaderTxt : '');
+    if (!want) return;
+    const fl = fileLeaders.get(lk(it.cohort, want)) || [...fileLeaders.values()].find(l => l.cohort === it.cohort && l.name === want);
+    const ex = !fl && leadersOf(it.cohort).find(l => l.groupName === want || l.name === want);
+    if (fl) it.target = { file: fl }; else if (ex) it.target = { id: ex.id };
+    else it.msgs.push((DB.groupPlan[it.cohort] || []).includes(want) ? `「${want}」還沒指定組長，先設為未分組` : `找不到「${want}」的組長，先設為未分組`);
+  });
+  const base = Math.max(0, ...DB.cohorts.map(c => Number(c.id.slice(1)) || 0));
+  const coIds = {}; [...newCo.keys()].forEach((nm, i) => { coIds['new:' + nm] = 'c' + (base + i + 1); });
+  const used = new Set(DB.users.map(u => u.id.toUpperCase())); items.forEach(it => it.id && used.add(it.id));
+  const pre = { dean: 'A', secretary: 'S', ta: 'T', guardian: 'G', legal: 'L' };
+  items.filter(it => it.status === 'new' && !it.id).forEach(it => {
+    const p = it.role === 'student' ? (coIds[it.cohort] || it.cohort).replace('c', '') + '-' : pre[it.role];
+    let n = 1; while (used.has((p + String(n).padStart(3, '0')).toUpperCase())) n++;
+    it.id = p + String(n).padStart(3, '0'); it.autoId = true; used.add(it.id.toUpperCase());
+  });
+  return { items, newCo: [...newCo.keys()], coIds, newGroups: [...fileLeaders.values()].filter(l => !(l.exist && IX.u.get(l.exist)?.isLeader)) };
+}
+const impCo = (P, c) => c && c.startsWith('new:') ? c.slice(4) : coName(c);
+function impGroup(it) {
+  if (it.role !== 'student') return '—';
+  if (it.isLeader) return `${it.group}（組長）`;
+  if (it.target) return it.target.file ? it.target.file.group : IX.u.get(it.target.id).groupName;
+  return '未分組';
+}
+async function handleRoster(file) {
+  if (!file) return;
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return toast('請選 Excel（.xlsx、.xls）或 CSV 檔');
+  const t = document.createElement('div'); t.className = 'toast busy'; t.textContent = '讀取名單中…'; document.body.appendChild(t);
+  try {
+    const X = await loadXLSX(), buf = await file.arrayBuffer();
+    let wb;
+    if (/\.csv$/i.test(file.name)) { let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder('big5').decode(buf); } wb = X.read(text.replace(/^﻿/, ''), { type: 'string' }); }
+    else wb = X.read(buf, { type: 'array' });
+    const sheet = wb.SheetNames.find(n => sheetRows(X, wb, n).slice(0, 10).some(r => mapHeader(r).name != null)) || wb.SheetNames[0];
+    UI.imp = { name: file.name, wb, sheet };
+    showImport();
+  } catch (e) { console.error(e); toast(e && e.message === 'xlsxlib' ? '讀取元件載入失敗，請檢查網路後再試' : '讀不到這個檔案，請確認是 Excel 或 CSV'); }
+  finally { t.remove(); }
+}
+function showImport() {
+  const I = UI.imp, X = window.XLSX;
+  I.plan = planImport(sheetRows(X, I.wb, I.sheet));
+  const P = I.plan;
+  const sheetSel = I.wb.SheetNames.length > 1 ? `<label class="f" style="max-width:280px">工作表<select id="impSh" data-chg="impSheet">${I.wb.SheetNames.map(n => opt(n, n, I.sheet)).join('')}</select></label>` : '';
+  if (P.error) { modal('匯入名單', `<p class="mute" style="margin-bottom:8px">${esc(I.name)}</p><p>${esc(P.error)}</p>${sheetSel}<div class="foot"><button class="btn" data-act="impTpl">${ico('down')}下載範本</button><button class="btn pri" data-act="closeModal">好</button></div>`); return; }
+  const n = s => P.items.filter(it => it.status === s).length, go = n('new') + n('update');
+  const ST = { new: ['ok', '新增'], update: ['info', '更新'], skip: ['wait', '略過'], error: ['deal', '有問題'] };
+  const rows = P.items.map(it => `<tr><td class="num mute">${it.line}</td><td><span class="stamp ${ST[it.status][0]}">${ST[it.status][1]}</span></td><td class="nw">${esc(it.id || '')}${it.autoId ? ' <span class="mute" style="font-size:12.5px">自動</span>' : ''}</td><td class="nw"><b>${esc(it.name || '（空白）')}</b></td><td class="nw">${it.role ? (it.isLeader ? '組長' : ROLES[it.role].n) : ''}</td><td class="nw">${it.role === 'student' && it.cohort ? esc(impCo(P, it.cohort)) + (it.cohort.startsWith('new:') ? ' <span class="tag red">新</span>' : '') : '—'}</td><td class="nw">${esc(impGroup(it))}</td><td style="font-size:13.5px;color:${it.status === 'error' ? 'var(--red)' : 'var(--warm)'}">${it.msgs.map(esc).join('；')}</td></tr>`).join('');
+  modal('確認匯入名單', `<p class="mute" style="margin:-6px 0 12px">${esc(I.name)}・讀到 ${P.items.length} 列。先看一下對不對，按「確認建檔」才會寫進系統。</p>${sheetSel}
+   <div class="todo" style="margin:0 0 10px"><a class="hot" style="cursor:default">新增 ${n('new')} 人</a><a style="cursor:default">更新 ${n('update')} 人</a><a style="cursor:default">略過 ${n('skip')} 列</a>${n('error') ? `<a style="cursor:default;color:var(--red)">有問題 ${n('error')} 列（不會匯入）</a>` : ''}</div>
+   ${P.newCo.length ? `<p style="font-size:14.5px">會新增梯次：<b>${P.newCo.map(esc).join('、')}</b></p>` : ''}
+   ${P.newGroups.length ? `<p style="font-size:14.5px;margin-top:4px">會建立小組：${P.newGroups.map(l => `<b>${esc(l.group)}</b>（${esc(impCo(P, l.cohort))}，組長 ${esc(l.name)}）`).join('、')}</p>` : ''}
+   <div class="scroll" style="max-height:46vh;overflow-y:auto;margin-top:10px;border:1px solid var(--line);border-radius:10px"><table class="tbl mid imp"><thead><tr><th class="num">列</th><th>狀態</th><th>編號</th><th>姓名</th><th>身分</th><th>梯次</th><th>小組</th><th>說明</th></tr></thead><tbody>${rows}</tbody></table></div>
+   <div class="row" style="margin-top:14px"><label class="f" style="flex:0 1 260px">沒填密碼的人，初始密碼<input id="impPw" value="1234" minlength="4"></label></div>
+   <div class="foot"><label class="btn ghost" style="cursor:pointer;margin-right:auto">換一個檔案<input type="file" class="sr" accept=".xlsx,.xls,.csv" data-chg="impFile"></label><button class="btn" data-act="closeModal">取消</button><button class="btn pri" data-act="impGo"${go ? '' : ' disabled'}>確認建檔（${go} 人）</button></div>`, { wide: true });
+}
+CHG.impFile = el => { const f = el.files[0]; el.value = ''; handleRoster(f); };
+CHG.impSheet = el => { UI.imp.sheet = el.value; showImport(); };
+{
+  const zone = e => e.target.closest && e.target.closest('[data-xdrop]');
+  document.addEventListener('dragover', e => { const z = zone(e); if (z) { e.preventDefault(); z.classList.add('over'); } });
+  document.addEventListener('dragleave', e => { const z = zone(e); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
+  document.addEventListener('drop', e => { const z = zone(e); if (!z) return; e.preventDefault(); z.classList.remove('over'); handleRoster(e.dataTransfer?.files?.[0]); });
+}
+ACT.impGo = () => {
+  const P = UI.imp?.plan; if (!P || !can(ME, 'admin')) return;
+  const defPw = ($('#impPw')?.value || '').trim() || '1234';
+  P.newCo.forEach(nm => DB.cohorts.push({ id: P.coIds['new:' + nm], name: nm, start: TODAY_S, end: ymd(addDays(TODAY, 63)) }));
+  const co = c => (c && P.coIds[c]) || c;
+  const acct = [];
+  const live = P.items.filter(it => it.status === 'new' || it.status === 'update');
+  live.forEach(it => {
+    const cohort = it.role === 'student' ? co(it.cohort) : undefined;
+    let u;
+    if (it.status === 'update') {
+      u = IX.u.get(it.exist);
+      if (u.isLeader && (it.role !== 'student' || !it.isLeader)) dropLeader(u);
+      Object.assign(u, { name: it.name, role: it.role });
+      if (it.phone) u.phone = it.phone;
+      if (it.pw) u.pw = it.pw;
+      if (it.role === 'student') { if (u.cohort !== cohort) u.leaderId = null; u.cohort = cohort; } else { delete u.cohort; u.leaderId = null; u.isLeader = false; }
+    } else {
+      u = { id: it.id, pw: it.pw || defPw, name: it.name, role: it.role };
+      if (it.phone) u.phone = it.phone;
+      if (it.role === 'student') Object.assign(u, { cohort, isLeader: false, leaderId: null });
+      DB.users.push(u);
+    }
+    if (it.role === 'student' && it.isLeader) { Object.assign(u, { isLeader: true, groupName: it.group, leaderId: u.id }); unplan(u.cohort, it.group); }
+    it.uid = u.id;
+    if (it.status === 'new' || it.pw) acct.push([u.id, u.name, it.isLeader ? '組長' : ROLES[u.role].n, cohort ? impCo(P, it.cohort) : '', '', u.pw, it]);
+  });
+  live.forEach(it => { if (it.role === 'student' && !it.isLeader && it.target) { const u = DB.users.find(x => x.id === it.uid); u.leaderId = it.target.file ? it.target.file.uid : it.target.id; } });
+  save();
+  acct.forEach(a => { const u = IX.u.get(a[0]); a[4] = isStu(u) ? grpName(u) : ''; a.pop(); });
+  UI.impDone = acct;
+  const nNew = live.filter(it => it.status === 'new').length, nUp = live.length - nNew;
+  closeModal(); UI.adTab = 'people'; render();
+  modal('名單建檔完成', `<p style="font-size:16px">新增 <b>${nNew}</b> 人${nUp ? `、更新 <b>${nUp}</b> 人` : ''}${P.newCo.length ? `，新增梯次 ${P.newCo.map(esc).join('、')}` : ''}${P.newGroups.length ? `，建立 ${P.newGroups.length} 個小組` : ''}。</p>
+   ${acct.length ? `<p class="mute" style="margin-top:8px;font-size:14.5px">下面是 ${acct.length} 個帳號的登入資料，可以下載成 Excel 或複製後發給學員。</p><div class="scroll" style="max-height:40vh;overflow-y:auto;margin-top:10px;border:1px solid var(--line);border-radius:10px"><table class="tbl"><thead><tr><th>編號</th><th>姓名</th><th>身分</th><th>梯次</th><th>小組</th><th>初始密碼</th></tr></thead><tbody>${acct.map(a => `<tr>${a.map((v, i) => `<td class="nw"${i === 0 ? ' style="font-weight:700"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+   <div class="foot">${acct.length ? `<button class="btn" data-act="impCopy">${ico('copy')}複製帳號密碼</button><button class="btn" data-act="impAcct">${ico('down')}下載帳號清單 Excel</button>` : ''}<button class="btn pri" data-act="closeModal">完成</button></div>`, { wide: true });
+};
+ACT.impAcct = () => runExport(async () => {
+  const X = await loadXLSX();
+  const ws = X.utils.aoa_to_sheet([['編號', '姓名', '身分', '梯次', '小組', '初始密碼'], ...UI.impDone]);
+  ws['!cols'] = [{ wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 12 }, { wch: 10 }];
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '帳號清單');
+  await saveBlob(`學員帳號清單_${TODAY_S}.xlsx`, new Blob([X.write(wb, { bookType: 'xlsx', type: 'array' })]), 'file');
+}, '正在產生 Excel…');
+ACT.impCopy = () => copyText(`房仲實戰學院 學員系統帳號\n${UI.impDone.map(a => `${a[1]}（${a[3] || a[2]}${a[4] ? '・' + a[4] : ''}）編號 ${a[0]}，密碼 ${a[5]}`).join('\n')}\n登入後請到「我的資料」修改密碼。`);
+ACT.impTpl = () => runExport(async () => {
+  const X = await loadXLSX(), nxt = DB.cohorts.length + 1, cn = `第${CN_NUM[nxt] || nxt}梯`;
+  const ws = X.utils.aoa_to_sheet([['編號', '姓名', '身分', '梯次', '小組', '手機', '密碼'], ['', '王小明', '組長', cn, '衝刺組', '0912-345-678', ''], ['', '陳美玲', '學員', cn, '衝刺組', '', ''], ['', '林志豪', '學員', cn, '衝刺組', '', ''], ['', '黃怡君', '組長', cn, '旭日組', '', ''], ['', '張家豪', '學員', cn, '旭日組', '', ''], ['', '李助教', '助教', '', '', '', '']]);
+  ws['!cols'] = [{ wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 14 }, { wch: 8 }];
+  const help = X.utils.aoa_to_sheet([['欄位', '怎麼填'], ['編號', '選填。空白的話系統自動編號（例如 6-001）。填了系統裡已有的編號，會更新那個人的資料。'], ['姓名', '必填。'], ['身分', '學員、組長、助教、秘書、守護長、法務長。空白就當學員。'], ['梯次', '學員和組長必填，寫「第六梯」或「6」都可以。系統沒有的梯次會自動新增。'], ['小組', '組長那一列寫他帶的組名；組員寫同一個組名就會分到他底下。也可以寫組長的名字。'], ['手機', '選填。'], ['密碼', '選填。空白就用匯入時設定的初始密碼（預設 1234）。'], ['', '範例的人名都是示範，請換成你的名單。']]);
+  help['!cols'] = [{ wch: 8 }, { wch: 70 }];
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '名單'); X.utils.book_append_sheet(wb, help, '填寫說明');
+  await saveBlob('學員名單範本.xlsx', new Blob([X.write(wb, { bookType: 'xlsx', type: 'array' })]), 'file');
+}, '正在產生範本…');

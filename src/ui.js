@@ -1,0 +1,342 @@
+/* ========== 畫面框架 ========== */
+const UI = { compose: null, menu: false, drawer: null, open: {} };
+const V = {}, AFTER = {}, ACT = {}, CHG = {}, INP = {}, FORMS = {};
+const ICON = {
+  home: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
+  cases: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
+  review: 'M4 5h16v11H9l-5 4zM8.5 10.5l2.2 2.2 4.8-4.8',
+  reports: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
+  bulletin: 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M7 9h7M7 13h7M7 16h4',
+  shifts: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5M12 13v5M9.5 15.5h5',
+  board: 'M3 4h18v16H3zM3 9h18M3 14h18M9 4v16M15 4v16',
+  courses: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h7',
+  admin: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
+  me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  down: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  play: 'M6 4l14 8-14 8z',
+  doc: 'M6 3h9l4 4v14H6zM14 3v5h5',
+  img: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.5a1 1 0 1 0 0-.1',
+  logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  swap: 'M7 7h12l-3-3M17 17H5l3 3',
+  folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
+  link: 'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1',
+  up: 'M12 16V5M7 10l5-5 5 5M5 20h14'
+};
+const ico = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+const seal = (ch, cls = '') => `<span class="seal ${cls}" aria-hidden="true">${esc(ch)}</span>`;
+const roleName = u => u ? (isStu(u) && u.isLeader ? '組長' : ROLES[u.role].n) : '';
+const sealCh = u => u ? (isStu(u) && u.isLeader ? '組' : ROLES[u.role].s) : '？';
+const uName = id => IX.u.get(id)?.name || '（已移除）';
+const coName = id => IX.c.get(id)?.name || '';
+const grpName = u => { const l = u && IX.u.get(u.leaderId); return l ? l.groupName : '未分組'; };
+const opt = (v, label, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(label)}</option>`;
+const latestCohort = () => DB.cohorts[DB.cohorts.length - 1]?.id || '';
+const tempTag = t => `<span class="tp t-${t}"><i></i>${TEMPS[t]}</span>`;
+const isStaff = u => u && !isStu(u);
+
+function dlt(a, b) {
+  const d = a - b;
+  if (!a && !b) return '<span class="dl">—</span>';
+  const c = d > 0 ? 'up' : d < 0 ? 'dn' : '';
+  return `<span class="dl ${c}">${d > 0 ? '+' : d < 0 ? '−' : '±'}${nf(Math.abs(d))}</span>`;
+}
+function figs(rows) {
+  return `<div class="figs${rows.length === 8 ? ' f8' : ''}">${rows.map(([l, a, b, unit]) => `<div class="fig"><div class="fl">${l}</div><div class="fv">${nf(a)}<small>${unit || ''}</small></div><div class="fd">${b == null ? '&nbsp;' : dlt(a, b) + ' 比上週'}</div></div>`).join('')}</div>`;
+}
+function ph(title, sub, acts = '') { return `<div class="ph"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`; }
+function chips(list, cur, act) { return `<div class="chips" role="tablist">${list.map(([v, l, s]) => `<button class="chip${v === cur ? ' on' : ''}" data-act="${act}" data-v="${esc(v)}" role="tab" aria-selected="${v === cur}">${esc(l)}${s ? `<small>${esc(s)}</small>` : ''}</button>`).join('')}</div>`; }
+function vbars(vals, labels, curIdx, unit, title) {
+  const max = Math.max(1, ...vals);
+  return `<div class="vbars">${vals.map((v, i) => `<div class="vb${i === curIdx ? ' cur' : ''}" data-tip="${esc(title(i))}：${nf(v)} ${unit}"><span>${nf(v)}</span><i style="height:${(v / max * 100).toFixed(1)}%"></i></div>`).join('')}</div><div class="vlab">${labels.map(l => `<span>${esc(l)}</span>`).join('')}</div>`;
+}
+function stackTemps(rows) {
+  const max = Math.max(1, ...rows.map(r => r.hot + r.warm + r.cold));
+  return `<div class="stk">${rows.map(r => { const t = r.hot + r.warm + r.cold; return `<div class="stkr" data-tip="${esc(r.label)}\n熱 ${r.hot}・溫 ${r.warm}・冷 ${r.cold}"><span class="mute">${esc(r.label)}</span><div class="bar" style="width:${(t / max * 100).toFixed(1)}%">${['hot', 'warm', 'cold'].map(k => r[k] ? `<i class="${k}" style="flex:${r[k]}"></i>` : '').join('')}</div><span class="num">${t}</span></div>`; }).join('')}</div><div class="legend"><span><i style="background:var(--hot)"></i>熱</span><span><i style="background:var(--warm)"></i>溫</span><span><i style="background:var(--cold)"></i>冷</span></div>`;
+}
+
+/* ---- 對話框、提示 ---- */
+function toast(msg) { $$('.toast:not(.busy)').forEach(x => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+function modal(title, body, { wide = false, onClose } = {}) {
+  closeModal();
+  const ov = document.createElement('div'); ov.className = 'ov'; ov.id = 'ov';
+  ov.innerHTML = `<div class="mdl${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title.replace(/<[^>]+>/g, ''))}"><h2>${title}</h2>${body}</div>`;
+  ov.addEventListener('mousedown', e => { if (e.target === ov) { closeModal(); onClose && onClose(); } });
+  document.body.appendChild(ov);
+  const f = ov.querySelector('input:not([type=hidden]):not([type=checkbox]),select,textarea'); f && f.focus();
+  return ov;
+}
+function closeModal() { $('#ov')?.remove(); }
+function askConfirm(msg, okText = '確定', danger = true) {
+  return new Promise(res => {
+    const ov = modal('請確認', `<p>${msg}</p><div class="foot"><button class="btn" id="cfNo">取消</button><button class="btn ${danger ? 'pri' : 'dark'}" id="cfOk">${okText}</button></div>`, { onClose: () => res(false) });
+    ov.querySelector('#cfNo').onclick = () => { closeModal(); res(false); };
+    ov.querySelector('#cfOk').onclick = () => { closeModal(); res(true); };
+    ov.querySelector('#cfOk').focus();
+  });
+}
+
+/* ---- 導覽 ---- */
+const NAV = [
+  ['home', '首頁', () => true],
+  ['cases', '我的案件', u => can(u, 'cases')],
+  ['review', '案件回饋', u => can(u, 'review')],
+  ['reports', '數據報表', u => can(u, 'reportsAll') || can(u, 'reportsGroup')],
+  ['bulletin', '週快報・DM', () => true],
+  ['shifts', '排班登記', u => can(u, 'shifts')],
+  ['board', '排班總表', () => true],
+  ['courses', '課程教材', () => true],
+  ['admin', '後台管理', u => can(u, 'admin')],
+  ['me', '我的資料', () => true]
+];
+function route() { const r = (location.hash || '').slice(1); if (FOLDER_RE.test(r) && (!r.endsWith('-src') || ZONES.find(z => z.k === r.split('-')[1]).src)) return r; return NAV.find(n => n[0] === r && n[2](ME)) ? r : 'home'; }
+function demoAccounts() {
+  const c5 = DB.users.filter(u => isStu(u) && u.cohort === latestCohort());
+  const leader = c5.find(u => u.isLeader), mem = c5.find(u => !u.isLeader && u.leaderId), fresh = c5.find(u => !u.isLeader && !u.leaderId);
+  return [['A001', '院長'], ['S001', '秘書'], ['T001', '助教'], ['G001', '守護長'], ['L001', '法務長'], [leader?.id, '組長'], [mem?.id, '學員'], [fresh?.id, '新學員']].filter(a => a[0] && IX.u.get(a[0]));
+}
+function shell(inner, r) {
+  const pend = can(ME, 'review') ? DB.listings.filter(l => l.week === CUR_WEEK && pendingReview(l)).length : 0;
+  const menu = UI.menu ? `<div class="menu" role="menu">
+    <div class="lbl">${esc(ME.name)}・${esc(ME.id)}・${roleName(ME)}</div>
+    <a href="#me" data-act="closeMenu">${ico('me')}我的資料</a>
+    <hr><div class="lbl">切換示範身分（原型用）</div>
+    ${demoAccounts().map(([id, l]) => `<button data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}・${esc(uName(id))}${id === ME.id ? ' <span class="mute">（目前）</span>' : ''}</button>`).join('')}
+    <hr><button data-act="logout">${ico('logout')}登出</button></div>` : '';
+  return `<header class="top"><a class="brand" href="#home">${seal('實')}<div><b>房仲實戰學院</b><br><span>學員系統</span></div></a>
+    <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
+    <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
+    <div class="proto">原型示範版：資料為範例，只存在這台瀏覽器。</div></nav>
+    <main id="main">${inner}</main></div>`;
+}
+let lastRoute = '';
+function render() {
+  const app = $('#app');
+  if (!ME) { app.innerHTML = V.login(); return; }
+  const r = route();
+  if (r !== lastRoute) { UI.compose = null; UI.drawer = null; UI.fq = ''; }
+  const y = r === lastRoute ? window.scrollY : 0;
+  const isF = r.startsWith('f-');
+  app.innerHTML = shell(isF ? V.folder(r) : V[r](), isF ? 'home' : r);
+  if (UI.drawer && V.drawer) app.insertAdjacentHTML('beforeend', V.drawer());
+  AFTER[r] && AFTER[r]();
+  lastRoute = r;
+  window.scrollTo(0, y);
+}
+function rerender() { const a = document.activeElement?.id; render(); if (a) { const el = document.getElementById(a); el && el.focus(); } }
+function loginAs(id) {
+  const u = IX.u.get(id); if (!u) return;
+  ME = u; UI.menu = false; UI.askedLeader = false;
+  try { localStorage.setItem(KEY + '-me', id); } catch (e) { /* */ }
+  if (location.hash.slice(1) && route() !== location.hash.slice(1)) location.hash = 'home';
+  render();
+  if (isStu(ME) && !ME.leaderId && !ME.isLeader) setTimeout(chooseLeader, 50);
+}
+
+/* ---- 登入 ---- */
+V.login = () => `<div class="login">
+  <section class="lhero"><div class="bigseal" aria-hidden="true"><span>實</span><span>戰</span><span>學</span><span>院</span></div>
+  <div><h1>房仲實戰學院</h1><p>發案、帶看、客戶溫度，每週的進度都在這裡。用你的學員編號登入。</p></div></section>
+  <section class="lform"><h2>登入</h2>
+   <form data-form="login" class="grid" style="display:grid;gap:12px">
+    <label class="f">學員編號<input id="lgId" name="id" autocomplete="username" placeholder="例如 5-002" required></label>
+    <label class="f">密碼<input id="lgPw" name="pw" type="password" autocomplete="current-password" required></label>
+    <div id="lgErr" class="t-hot" role="alert"></div>
+    <button class="btn pri" type="submit">登入</button>
+   </form>
+   <div><p class="mute" style="font-size:14px;margin-bottom:8px">原型示範帳號（密碼都是 1234），點一下直接進入：</p>
+   <div class="demo">${demoAccounts().map(([id, l]) => `<button class="btn sm" data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}<small>${esc(id)}</small></button>`).join('')}</div></div>
+  </section></div>`;
+FORMS.login = f => {
+  const id = f.id.value.trim().toUpperCase(), pw = f.pw.value;
+  const u = DB.users.find(x => x.id.toUpperCase() === id);
+  if (!u || u.pw !== pw) { $('#lgErr').textContent = '編號或密碼不正確'; return; }
+  loginAs(u.id);
+};
+ACT.loginAs = el => { closeModal(); loginAs(el.dataset.id); };
+ACT.logout = () => { ME = null; UI.menu = false; try { localStorage.removeItem(KEY + '-me'); } catch (e) { /* */ } location.hash = ''; render(); };
+ACT.toggleMenu = () => { UI.menu = !UI.menu; render(); };
+ACT.closeMenu = () => { UI.menu = false; };
+
+/* ---- 選組長 ---- */
+function leaderPicker(sel) {
+  const ls = leadersOf(ME.cohort);
+  const plan = (DB.groupPlan && DB.groupPlan[ME.cohort]) || [];
+  if (!ls.length) return `<div class="empty">這一梯還沒有設定組長，請洽秘書。${plan.length ? `（已設定的小組：${plan.map(esc).join('、')}）` : ''}</div>`;
+  return `<div style="display:grid;gap:8px">${ls.map(l => { const n = studentsOf({ leader: l.id }).length; return `<label class="card ck" style="padding:12px 14px;display:flex"><input type="radio" name="leader" value="${esc(l.id)}"${l.id === sel ? ' checked' : ''} required>${seal('組', 'sm')}<span><b>${esc(l.groupName)}</b>・組長 ${esc(l.name)}<br><span class="mute" style="font-size:13px">目前 ${n} 人</span></span></label>`; }).join('')}${plan.map(g => `<div class="card ck" style="padding:12px 14px;display:flex;opacity:.55">${seal('組', 'sm')}<span><b>${esc(g)}</b>・尚未指定組長，暫時不能選</span></div>`).join('')}</div>`;
+}
+function chooseLeader() {
+  if (UI.askedLeader) return; UI.askedLeader = true;
+  modal('選擇你的組長', `<p class="mute" style="margin-bottom:12px">${esc(coName(ME.cohort))}的組別如下，選好後你的案件數據會算進該組。之後可以在「我的資料」更改。</p><form data-form="leader">${leaderPicker(ME.leaderId)}<div class="foot"><button type="button" class="btn" data-act="closeModal">稍後再選</button><button class="btn pri">確認加入</button></div></form>`);
+}
+ACT.closeModal = () => closeModal();
+FORMS.leader = f => {
+  const v = f.querySelector('[name=leader]:checked')?.value; if (!v) return;
+  ME.leaderId = v; save(); closeModal(); toast(`已加入 ${IX.u.get(v).groupName}`); render();
+};
+
+/* ---- 首頁 ---- */
+const todayLabel = () => `${TODAY.getFullYear()}/${TODAY.getMonth() + 1}/${TODAY.getDate()}（${WD[TODAY.getDay()]}）`;
+function nextCourse(co) { return DB.courses.filter(c => c.cohort === co && c.date >= TODAY_S).sort((a, b) => a.date.localeCompare(b.date))[0]; }
+V.home = () => {
+  const u = ME, wk = CUR_WEEK, pw = wkAdd(wk, -1), S = DB.settings.shift;
+  const hr = new Date().getHours(), hi = hr < 11 ? '早安' : hr < 18 ? '午安' : '晚安';
+  let sub = '', body = '';
+  const todo = [];
+  if (isStu(u)) {
+    const mine = IX.byUser.get(u.id) || [], a = aggr(mine, wk), b = aggr(mine, pw);
+    sub = `${roleName(u)}・${esc(coName(u.cohort))}・${u.leaderId ? esc(grpName(u)) : '尚未選組長'}・今天 ${todayLabel()}`;
+    body += `<h3 class="h3">我的本週數據</h3>` + figs([['發案', a.cases, b.cases, '件'], ['發文', a.posts, b.posts, '則'], ['瀏覽', a.views, b.views, ''], ['買方', a.buyers, b.buyers, '組'], ['帶看', a.shows, b.shows, '組'], ['熱客戶', a.hot, b.hot, '位']]);
+    if (u.isLeader) {
+      const g = lsOf(studentsOf({ leader: u.id })), ga = aggr(g, wk), gb = aggr(g, pw);
+      body += `<h3 class="h3">${esc(u.groupName)} 全組 <span class="mute">${studentsOf({ leader: u.id }).length} 人</span></h3>` + figs([['發案', ga.cases, gb.cases, '件'], ['發文', ga.posts, gb.posts, '則'], ['瀏覽', ga.views, gb.views, ''], ['買方', ga.buyers, gb.buyers, '組'], ['帶看', ga.shows, gb.shows, '組'], ['熱客戶', ga.hot, gb.hot, '位']]);
+    }
+    if (!u.leaderId && !u.isLeader) todo.push(['me', '還沒選組長，點這裡選擇', 1]);
+    const noData = mine.filter(l => isActive(l, wk) && !l.stats[wk]).length;
+    if (noData) todo.push(['cases', `${noData} 件案件還沒填本週數據`, 1]);
+    if (!mine.some(l => l.week === wk)) todo.push(['cases', '本週還沒發新案', 1]);
+    const myS = DB.shifts.filter(s => s.uid === u.id && s.date.startsWith(S.month));
+    todo.push(['shifts', myS.length ? `${mLabel(S.month)}已登記 ${myS.length} 段班` : `${mLabel(S.month)}排班還沒登記，${md(S.deadline)} 截止`, !myS.length && TODAY_S <= S.deadline]);
+    const ns = DB.shifts.filter(s => s.uid === u.id && s.date >= TODAY_S).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start))[0];
+    if (ns) todo.push(['shifts', `下次到班 ${mdw(ns.date)} ${ns.start}–${ns.end}`]);
+    const nc = nextCourse(u.cohort); if (nc) todo.push(['courses', `下次上課 ${mdw(nc.date)} 第 ${nc.no} 堂・${nc.title}`]);
+  } else {
+    const all = DB.listings, a = aggr(all, wk), b = aggr(all, pw);
+    sub = `${roleName(u)}・今天 ${todayLabel()}`;
+    body += `<h3 class="h3">全院本週 <span class="mute">${DB.cohorts.length} 梯・${studentsOf().length} 位學員</span></h3>` + figs([['發案', a.cases, b.cases, '件'], ['發文', a.posts, b.posts, '則'], ['瀏覽', a.views, b.views, ''], ['買方', a.buyers, b.buyers, '組'], ['帶看', a.shows, b.shows, '組'], ['熱客戶', a.hot, b.hot, '位']]);
+    if (can(u, 'review')) {
+      const p = DB.listings.filter(l => l.week === wk && pendingReview(l)).length, info = DB.listings.filter(l => l.review?.state === 'info' && isActive(l, wk)).length;
+      todo.push(['review', `${p} 件本週新案待回饋`, p > 0]);
+      if (info) todo.push(['review', `${info} 件待學員補資料`]);
+    }
+    const stu = studentsOf().filter(s => s.leaderId), reg = new Set(DB.shifts.filter(s => s.date.startsWith(S.month)).map(s => s.uid));
+    if (can(u, 'board')) todo.push(['board', `${mLabel(S.month)}排班 ${reg.size}/${stu.length} 人已登記・${md(S.deadline)} 截止`]);
+    const nc = nextCourse(latestCohort()); if (nc) todo.push(['courses', `${coName(nc.cohort)}下次上課 ${mdw(nc.date)} 第 ${nc.no} 堂`]);
+    const unassigned = studentsOf().filter(s => !s.leaderId).length;
+    if (unassigned && can(u, 'admin')) todo.push(['admin', `${unassigned} 位學員尚未分組`]);
+  }
+  const todoH = todo.length ? `<div class="todo">${todo.map(([h, t, hot]) => `<a href="#${h}" class="${hot ? 'hot' : ''}">${esc(t)}</a>`).join('')}</div>` : '';
+  return ph(`${hi}，${esc(u.name)}`, sub) + todoH + body + `<div class="zones">${ZONES.map(zoneHTML).join('')}</div><p class="mute" style="font-size:13px;margin-top:18px">畫面上的人名、案件與數字都是原型用的範例資料。</p>`;
+};
+
+/* ---- 專區 ---- */
+const visiblePost = p => p.cohort === 'all' || isStaff(ME) || p.cohort === ME.cohort;
+const sortPosts = a => a.slice().sort((x, y) => (y.pinned - x.pinned) || y.at.localeCompare(x.at));
+const WEEK_MS = 7 * 864e5;
+const onHome = p => p.pinned || (Date.now() - new Date(p.at).getTime()) < WEEK_MS;
+const HOME_N = 3;
+function zoneHTML(z) {
+  const ps = DB.posts.filter(p => p.zone === z.k && visiblePost(p));
+  const notes = sortPosts(ps.filter(p => p.kind === 'note')), srcs = sortPosts(ps.filter(p => p.kind === 'source'));
+  const mine = can(ME, 'post', z.k);
+  const zl = ROLES[z.k];
+  const acts = mine ? `<div class="acts"><button class="btn sm" data-act="compose" data-z="${z.k}" data-k="note">＋ 發布提醒</button>${z.src ? `<button class="btn sm" data-act="compose" data-z="${z.k}" data-k="source">＋ ${z.src}</button>` : ''}</div>` : '';
+  const comp = UI.compose && UI.compose.z === z.k ? composer(z) : '';
+  const list = (arr, isSrc) => {
+    const recent = arr.filter(onHome), show = recent.slice(0, HOME_N);
+    const older = arr.length - recent.length, more = recent.length - show.length;
+    const fold = `<a class="fold" href="#f-${z.k}${isSrc ? '-src' : ''}">${ico('folder')}<span>${isSrc ? z.src : zl.n + '提醒'}收藏夾</span><b>${arr.length}</b><span class="mute">${[older ? `${older} 則超過一週` : '', more > 0 ? `本週另有 ${more} 則` : ''].filter(Boolean).join('・')}</span><span aria-hidden="true">›</span></a>`;
+    return (show.length ? show.map(isSrc ? srcHTML : postHTML).join('') : `<div class="empty" style="margin-top:10px;padding:16px">最近一週沒有新${isSrc ? '案源' : '提醒'}</div>`) + (arr.length ? fold : '');
+  };
+  const head = `<div class="zh">${seal(zl.s, z.k === 'dean' ? 'fill' : '')}<h2>${z.t}</h2><span class="mute">首頁顯示最近一週的 ${HOME_N} 則</span>${acts}</div>`;
+  if (z.src) {
+    return `<section class="zone${z.k === 'dean' ? ' wide' : ''}" id="z-${z.k}">${head}${comp}<div class="${z.k === 'dean' ? 'zcols' : ''}"><div><h3>${zl.n}提醒</h3>${list(notes, false)}</div><div><h3>${z.src}</h3><div class="srcs">${list(srcs, true)}</div></div></div></section>`;
+  }
+  return `<section class="zone" id="z-${z.k}">${head}${comp}<div class="posts">${list(notes, false)}</div></section>`;
+}
+/* ---- 專區收藏夾 ---- */
+const FOLDER_RE = /^f-(dean|secretary|ta|guardian|legal)(-src)?$/;
+function monthOf(iso) { const d = new Date(iso); return `${d.getFullYear() === TODAY.getFullYear() ? '' : d.getFullYear() + ' 年 '}${d.getMonth() + 1} 月`; }
+V.folder = r => {
+  const k = r.split('-')[1], isSrc = r.endsWith('-src'), z = ZONES.find(x => x.k === k), zl = ROLES[k];
+  const kind = isSrc ? 'source' : 'note';
+  const all = DB.posts.filter(p => p.zone === k && p.kind === kind && visiblePost(p)).sort((a, b) => b.at.localeCompare(a.at));
+  const q = (UI.fq || '').trim();
+  const list = q ? all.filter(p => p.title.includes(q) || (p.body || '').includes(q) || (p.src && `${p.src.city}${p.src.district}`.includes(q))) : all;
+  const groups = new Map();
+  for (const p of list) { const g = (Date.now() - new Date(p.at).getTime()) < WEEK_MS ? '最近一週' : monthOf(p.at); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(p); }
+  const older = all.filter(p => !onHome(p)).length, count = kk => DB.posts.filter(p => p.zone === k && p.kind === kk && visiblePost(p)).length;
+  const label = isSrc ? z.src : `${zl.n}提醒`;
+  const canP = can(ME, 'post', k);
+  const comp = UI.compose && UI.compose.z === k ? composer(z) : '';
+  return `<a href="#home" class="back">← 回首頁</a>`
+    + ph(`${seal(zl.s, k === 'dean' ? 'fill' : '')} ${label}收藏夾`, `${z.t}共 ${all.length} 則，其中 ${older} 則超過一週、已從首頁收進這裡。首頁每區只顯示最近一週的 ${HOME_N} 則${isSrc ? '' : '，置頂的會一直留在首頁'}。`, canP ? `<button class="btn sm pri" data-act="compose" data-z="${k}" data-k="${kind}">＋ ${isSrc ? z.src : '發布提醒'}</button>` : '')
+    + (z.src ? `<div class="tabs"><a href="#f-${k}" class="${isSrc ? '' : 'on'}">${zl.n}提醒（${count('note')}）</a><a href="#f-${k}-src" class="${isSrc ? 'on' : ''}">${z.src}（${count('source')}）</a></div>` : '')
+    + comp
+    + `<div class="row" style="margin-bottom:6px"><input id="fq" type="search" placeholder="搜尋標題或內容" value="${esc(q)}" data-inp="fq" aria-label="搜尋收藏夾"></div>`
+    + ([...groups.entries()].map(([g, ps]) => `<h3 class="h3">${g} <span class="mute">${ps.length} 則</span></h3>${isSrc ? `<div class="srcs">${ps.map(srcHTML).join('')}</div>` : `<div class="card foldl">${ps.map(postHTML).join('')}</div>`}`).join('') || `<div class="empty" style="margin-top:12px">${q ? '找不到符合的內容' : '收藏夾還是空的'}</div>`);
+};
+let fqT = 0;
+INP.fq = el => { UI.fq = el.value; clearTimeout(fqT); fqT = setTimeout(rerender, 250); };
+function postMeta(p) {
+  const ed = can(ME, 'editPost', p);
+  return `<div class="pmeta">${seal(sealCh(IX.u.get(p.by)), 'sm')}<span>${esc(uName(p.by))}</span><span>${fmtAt(p.at)}${p.edited ? '・已編輯' : ''}</span>${p.cohort !== 'all' ? `<span class="tag">${esc(coName(p.cohort))}</span>` : ''}${ed ? `<button class="lk" data-act="editPost" data-id="${p.id}">編輯</button><button class="lk" data-act="pinPost" data-id="${p.id}">${p.pinned ? '取消置頂' : '置頂'}</button>${can(ME, 'admin') ? `<button class="lk" data-act="delPost" data-id="${p.id}">刪除</button>` : ''}` : ''}</div>`;
+}
+function postHTML(p) { return `<article class="post"><h4>${p.pinned ? '<span class="tag red">置頂</span>' : ''}${esc(p.title)}</h4>${p.body ? `<div class="body">${esc(p.body)}</div>` : ''}${postMeta(p)}</article>`; }
+function srcHTML(p) {
+  const s = p.src || {}, mine = p.interest.includes(ME.id), stu = isStu(ME);
+  const link = safeUrl(s.link);
+  const rep = UI.open['rep' + p.id];
+  return `<article class="src"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap"><h4>${p.pinned ? '<span class="tag red">置頂</span> ' : ''}${esc(p.title)}</h4></div>
+   <div class="price">${nf(s.price)}<small>萬</small></div>
+   <div class="meta">${[`${s.city || ''}${s.district || ''}`, s.type, s.layout, s.size ? s.size + ' 坪' : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('・')}</div>
+   ${p.body ? `<div class="note">${esc(p.body)}</div>` : ''}
+   ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" style="font-size:14px">看物件資料</a>` : ''}
+   <div class="pmeta"><span><b>${p.interest.length}</b> 位想接</span>${isStaff(ME) && p.interest.length ? `<span>${p.interest.map(i => esc(uName(i))).join('、')}</span>` : ''}<button class="lk" data-act="toggleRep" data-id="${p.id}">回饋 ${p.replies.length}</button></div>
+   ${rep ? `<div class="replies">${p.replies.map(r => `<div class="reply">${seal(sealCh(IX.u.get(r.by)), 'sm')}<div><b>${esc(uName(r.by))}</b> <span class="mute" style="font-size:13px">${fmtAt(r.at)}</span><br>${esc(r.text)}</div></div>`).join('')}<form data-form="reply" class="row" style="flex-wrap:nowrap"><input type="hidden" name="pid" value="${p.id}"><input id="rp-${p.id}" name="text" placeholder="回饋這個案源…" required style="flex:1 1 auto"><button class="btn sm">送出</button></form></div>` : ''}
+   ${stu ? `<div class="acts"><button class="btn sm${mine ? ' dark' : ''}" data-act="interest" data-id="${p.id}" aria-pressed="${mine}">${mine ? '已表達想接' : '我想接'}</button><button class="btn sm" data-act="src2case" data-id="${p.id}">轉成我的案件</button></div>` : ''}
+   ${postMeta(p)}</article>`;
+}
+function composer(z) {
+  const c = UI.compose, p = c.id ? IX.p.get(c.id) : null, s = p?.src || {};
+  const isSrc = c.k === 'source';
+  const coSel = `<label class="f">對象<select name="cohort" id="cpCo">${opt('all', '全體', p?.cohort || 'all')}${DB.cohorts.map(x => opt(x.id, x.name, p?.cohort)).join('')}</select></label>`;
+  const fields = isSrc ? `<div class="grid3"><label class="f full">案名<input name="title" id="cpT" required value="${esc(p?.title || '')}" placeholder="例如：板橋新埔捷運三房平車"></label>
+   ${citySelects(s.city, s.district, 'cp')}<label class="f">類型<select name="type">${TYPES.map(t => opt(t, t, s.type || '電梯大樓')).join('')}</select></label>
+   <label class="f">總價（萬）<input name="price" type="number" min="0" step="1" required value="${esc(s.price ?? '')}"></label><label class="f">格局<input name="layout" value="${esc(s.layout || '')}" placeholder="3房2廳2衛"></label><label class="f">坪數<input name="size" type="number" min="0" step="0.1" value="${esc(s.size ?? '')}"></label>
+   <label class="f full">物件連結<span>選填，需以 https:// 開頭</span><input name="link" type="url" value="${esc(s.link || '')}" placeholder="https://"></label>
+   <label class="f full">說明<textarea name="body" placeholder="為什麼推薦這個案子、適合哪種買方">${esc(p?.body || '')}</textarea></label>${coSel}</div>`
+    : `<div class="grid2"><label class="f full">標題<input name="title" id="cpT" required value="${esc(p?.title || '')}"></label><label class="f full">內容<textarea name="body">${esc(p?.body || '')}</textarea></label>${coSel}<label class="ck" style="align-self:end"><input type="checkbox" name="pinned"${p?.pinned ? ' checked' : ''}>置頂</label></div>`;
+  return `<form class="compose" data-form="post"><b>${p ? '編輯' : '新增'}${isSrc ? (z.src) : '提醒'}</b><input type="hidden" name="z" value="${z.k}"><input type="hidden" name="k" value="${c.k}"><input type="hidden" name="id" value="${esc(c.id || '')}">${fields}
+   <p class="mute" style="font-size:13px">新貼文會加在最上面，舊貼文保留不覆蓋。</p><div class="acts"><button class="btn pri">${p ? '儲存' : '發布'}</button><button type="button" class="btn" data-act="cancelCompose">取消</button></div></form>`;
+}
+function citySelects(city, district, pre) {
+  city = city || '新北市';
+  return `<label class="f">縣市<select name="city" id="${pre}City" data-chg="city" data-pre="${pre}">${Object.keys(CITIES).map(c => opt(c, c, city)).join('')}</select></label><label class="f">區域<select name="district" id="${pre}Dist">${CITIES[city].map(d => opt(d, d, district)).join('')}</select></label>`;
+}
+CHG.city = el => { const d = document.getElementById(el.dataset.pre + 'Dist'); d.innerHTML = CITIES[el.value].map(x => opt(x, x)).join(''); };
+ACT.compose = el => { UI.compose = { z: el.dataset.z, k: el.dataset.k }; render(); $('#cpT')?.focus(); };
+ACT.cancelCompose = () => { UI.compose = null; render(); };
+ACT.editPost = el => { const p = IX.p.get(el.dataset.id); UI.compose = { z: p.zone, k: p.kind, id: p.id }; render(); $('#cpT')?.focus(); };
+ACT.pinPost = el => { const p = IX.p.get(el.dataset.id); p.pinned = !p.pinned; save(); render(); };
+ACT.delPost = async el => { if (await askConfirm('刪除後這則貼文就不會出現在專區，確定刪除？', '刪除')) { DB.posts = DB.posts.filter(p => p.id !== el.dataset.id); save(); render(); toast('已刪除'); } };
+ACT.toggleRep = el => { UI.open['rep' + el.dataset.id] = !UI.open['rep' + el.dataset.id]; render(); $('#rp-' + el.dataset.id)?.focus(); };
+ACT.interest = el => { const p = IX.p.get(el.dataset.id); const i = p.interest.indexOf(ME.id); if (i >= 0) p.interest.splice(i, 1); else p.interest.push(ME.id); save(); render(); toast(i >= 0 ? '已取消' : '已通知院長與助教你想接這個案'); };
+FORMS.post = f => {
+  const fd = new FormData(f), z = fd.get('z'), k = fd.get('k'), id = fd.get('id');
+  if (!can(ME, 'post', z)) return;
+  const data = { title: fd.get('title').trim(), body: (fd.get('body') || '').trim(), cohort: fd.get('cohort') || 'all' };
+  if (k === 'note') data.pinned = !!fd.get('pinned');
+  if (k === 'source') data.src = { city: fd.get('city'), district: fd.get('district'), type: fd.get('type'), price: Number(fd.get('price')) || 0, layout: fd.get('layout').trim(), size: Number(fd.get('size')) || 0, link: safeUrl(fd.get('link').trim()) };
+  if (id) { Object.assign(IX.p.get(id), data, { edited: new Date().toISOString() }); toast('已更新'); }
+  else { DB.posts.push({ id: uid('P'), zone: z, kind: k, by: ME.id, at: new Date().toISOString(), pinned: false, replies: [], interest: [], ...data }); toast('已發布'); }
+  UI.compose = null; save(); render();
+};
+FORMS.reply = f => { const p = IX.p.get(f.pid.value); const t = f.text.value.trim(); if (!t) return; p.replies.push({ id: uid('r'), by: ME.id, at: new Date().toISOString(), text: t }); save(); render(); $('#rp-' + p.id)?.focus(); };
+
+/* ---- 我的資料 ---- */
+V.me = () => {
+  const u = ME;
+  const info = [['編號', u.id], ['姓名', u.name], ['身分', roleName(u)]];
+  if (isStu(u)) info.push(['梯次', coName(u.cohort)], ['小組', u.leaderId ? grpName(u) : '尚未選擇']);
+  return ph('我的資料', '') + `<div class="grid2" style="align-items:start"><div class="card"><div class="row">${seal(sealCh(u), 'lg fill')}<div><b style="font-size:18px">${esc(u.name)}</b><br><span class="mute">${roleName(u)}</span></div></div>
+   <table class="tbl" style="margin-top:14px"><tbody>${info.map(([k, v]) => `<tr><td class="mute" style="width:6em">${k}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>
+   <form class="card" data-form="pw" style="display:grid;gap:12px"><b>修改密碼</b><label class="f">目前密碼<input type="password" name="old" id="pwOld" required autocomplete="current-password"></label><label class="f">新密碼<input type="password" name="n1" id="pwN1" required minlength="4" autocomplete="new-password"></label><label class="f">再輸入一次<input type="password" name="n2" id="pwN2" required autocomplete="new-password"></label><div><button class="btn dark">更新密碼</button></div></form>
+   ${isStu(u) && !u.isLeader ? `<form class="card full" data-form="leader"><b>選擇組長</b><p class="mute" style="margin:4px 0 12px;font-size:14px">選擇後，你的案件數據會累計到該組。</p>${leaderPicker(u.leaderId)}<div style="margin-top:12px"><button class="btn pri">確認</button></div></form>` : ''}
+   ${isStu(u) && u.isLeader ? `<div class="card full"><b>${esc(u.groupName)}的組員</b><div class="row" style="margin-top:10px">${studentsOf({ leader: u.id }).map(m => `<span class="tag">${esc(m.name)}</span>`).join('')}</div><p class="mute" style="font-size:13px;margin-top:10px">組長身分由後台設定。</p></div>` : ''}</div>`;
+};
+FORMS.pw = f => {
+  if (f.old.value !== ME.pw) return toast('目前密碼不正確');
+  if (f.n1.value !== f.n2.value) return toast('兩次輸入的新密碼不一樣');
+  ME.pw = f.n1.value; save(); f.reset(); toast('密碼已更新');
+};
