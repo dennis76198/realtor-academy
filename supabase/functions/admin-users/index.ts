@@ -22,7 +22,9 @@ const DOMAIN = 'cchouse.local';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, content-type',
+  // 要含 apikey 與 x-client-info：supabase-js 預設會送這兩個，沒列進來
+  // 瀏覽器的 CORS 預檢就會失敗，而且只會得到沒有資訊的 "Failed to fetch"。
+  'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 

@@ -634,7 +634,10 @@ AUTH.createUsers = async function (list) {
   try {
     const res = await fetch(SB.url + '/functions/v1/admin-users', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SB.key, Authorization: 'Bearer ' + data.session.access_token },
+      // ⚠️ 不要帶 apikey。Edge Function 的 Access-Control-Allow-Headers 只列了
+      //    authorization 與 content-type，多送 apikey 會讓 CORS 預檢失敗，
+      //    瀏覽器只會回一句 "Failed to fetch"，完全看不出原因。函式本身也用不到它。
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token },
       body: JSON.stringify({ action: 'create', users: list })
     });
     const j = await res.json().catch(() => ({}));
