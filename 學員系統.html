@@ -685,14 +685,22 @@ SYNC.pull = async function () {
   const c = SB.client(); if (!c) return false;
   this.mark('pulling');
   try {
-    const [co, gr, pf, ls, su] = await Promise.all([
+    const [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi] = await Promise.all([
       c.from('cohorts').select('*'),
       c.from('groups').select('*'),
       c.from('profiles').select('*'),
       c.from('lic_sessions').select('*'),
       c.from('lic_signups').select('*'),
+      c.from('listings').select('*'),
+      c.from('listing_stats').select('*'),
+      c.from('clients').select('*'),
+      c.from('listing_feedback').select('*'),
+      c.from('shifts').select('*'),
+      c.from('posts').select('*'),
+      c.from('post_replies').select('*'),
+      c.from('post_interest').select('*'),
     ]);
-    for (const r of [co, gr, pf, ls, su]) if (r.error) throw new Error(r.error.message);
+    for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi]) if (r.error) throw new Error(r.error.message);
 
     U2N.clear(); N2U.clear();
     pf.data.forEach(p => mapUser(p.id, p.student_no));
@@ -730,6 +738,38 @@ SYNC.pull = async function () {
       place: x.place || '', note: x.note || '', cap: x.cap || 0, signups: byS.get(x.id) || []
     }));
 
+    /* 案件：每週數據、客戶、回饋原本是巢狀在案件物件裡，資料庫拆成三張表，
+       這裡再組回去，讓既有的畫面程式不用改。 */
+    const stBy = {}, clBy = {}, fbBy = {};
+    st.data.forEach(r => ((stBy[r.listing_id] ||= {})[r.week] = { v: r.views, b: r.buyers, s: r.shows }));
+    cl.data.forEach(r => (clBy[r.listing_id] ||= []).push({ id: r.id, name: r.name || '', phone: r.phone || '', temp: r.temp, status: r.status, note: r.note || '', week: r.week }));
+    fb.data.forEach(r => (fbBy[r.listing_id] ||= []).push({ id: r.id, by: U2N.get(r.author_id) || '', at: r.created_at, text: r.body }));
+
+    DB.listings = li.data.map(x => ({
+      id: x.id, uid: U2N.get(x.owner_id) || '', cohort: x.cohort_id || undefined,
+      week: x.week, posted: x.posted_date || x.week, title: x.title,
+      city: x.city || '', district: x.district || '', type: x.type || '', layout: x.layout || '',
+      size: x.size_ping == null ? null : Number(x.size_ping),
+      price: x.price == null ? null : Number(x.price),
+      channels: x.channels || [], posts: x.post_count || 0, url: x.url || '', text: x.body || '',
+      source: x.source || 'own',
+      stats: stBy[x.id] || {}, clients: clBy[x.id] || [], feedback: fbBy[x.id] || [],
+      closed: x.closed_week || null,
+      deal: x.deal_week ? { week: x.deal_week, price: Number(x.deal_price || 0), fee: Number(x.deal_fee || 0), client: x.deal_client || null } : null,
+      review: x.review || null,
+    })).filter(l => l.uid);
+
+    DB.shifts = sh.data.map(x => ({ id: x.id, uid: U2N.get(x.user_id) || '', date: x.date, start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5) })).filter(x => x.uid);
+
+    const prBy = {}, piBy = {};
+    pr.data.forEach(r => (prBy[r.post_id] ||= []).push({ id: r.id, by: U2N.get(r.author_id) || '', at: r.created_at, text: r.body }));
+    pi.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (piBy[r.post_id] ||= []).push(n); });
+    DB.posts = po.data.map(x => ({
+      id: x.id, zone: x.zone, kind: x.kind, by: U2N.get(x.author_id) || '', at: x.created_at,
+      title: x.title || '', body: x.body || '', cohort: x.cohort_id || 'all', pinned: !!x.pinned,
+      replies: prBy[x.id] || [], interest: piBy[x.id] || [], ...(x.payload || {})
+    }));
+
     reindex();
     this._snap = this.snapshot();
     this.on = true;
@@ -745,7 +785,8 @@ SYNC.pull = async function () {
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
 SYNC.snapshot = function () {
   return JSON.parse(JSON.stringify({
-    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic
+    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic,
+    listings: DB.listings, shifts: DB.shifts, posts: DB.posts
   }));
 };
 
@@ -832,6 +873,74 @@ SYNC.push = async function () {
       const removed = before.filter(n => !nowS.includes(n)).map(n => N2U.get(n)).filter(Boolean);
       if (added.length) { const r = await c.from('lic_signups').upsert(added.map(u => ({ session_id: s.id, user_id: u }))); if (r.error) throw new Error('報名：' + r.error.message); }
       if (removed.length) { const r = await c.from('lic_signups').delete().eq('session_id', s.id).in('user_id', removed); if (r.error) throw new Error('取消報名：' + r.error.message); }
+    }
+
+    /* 案件。巢狀的每週數據、客戶、回饋各自拆成子表，用「整案重寫」處理 ——
+       一個案件的子資料量很小（最多幾十列），比逐列算差異單純且不易出錯。 */
+    const liGone = prev.listings.filter(a => !now.listings.some(b => b.id === a.id)).map(a => a.id);
+    if (liGone.length) { const r = await c.from('listings').delete().in('id', liGone); if (r.error) throw new Error('刪案件：' + r.error.message); }
+
+    const liPrev = new Map(prev.listings.map(l => [l.id, JSON.stringify(l)]));
+    const liDirty = now.listings.filter(l => liPrev.get(l.id) !== JSON.stringify(l));
+    if (liDirty.length) {
+      const rows = liDirty.map(l => ({
+        id: l.id, owner_id: N2U.get(l.uid), cohort_id: l.cohort || null, week: l.week,
+        posted_date: l.posted || null, title: l.title || '(未命名)', city: l.city || null,
+        district: l.district || null, type: l.type || null, layout: l.layout || null,
+        size_ping: l.size ?? null, price: l.price ?? null, channels: l.channels || [],
+        post_count: l.posts || 0, url: l.url || null, body: l.text || null, source: l.source || 'own',
+        closed_week: l.closed || null,
+        deal_week: l.deal?.week || null, deal_price: l.deal?.price ?? null,
+        deal_fee: l.deal?.fee ?? null, deal_client: l.deal?.client || null,
+        review: l.review || null, updated_at: new Date().toISOString(),
+      })).filter(r => r.owner_id);
+      if (rows.length) { const r = await c.from('listings').upsert(rows); if (r.error) throw new Error('案件：' + r.error.message); }
+
+      for (const l of liDirty) {
+        if (!N2U.get(l.uid)) continue;
+        const statRows = Object.entries(l.stats || {}).map(([wk, v]) => ({ listing_id: l.id, week: wk, views: v.v || 0, buyers: v.b || 0, shows: v.s || 0 }));
+        let r = await c.from('listing_stats').delete().eq('listing_id', l.id); if (r.error) throw new Error('每週數據：' + r.error.message);
+        if (statRows.length) { r = await c.from('listing_stats').insert(statRows); if (r.error) throw new Error('每週數據：' + r.error.message); }
+
+        const clRows = (l.clients || []).map(x => ({ id: x.id, listing_id: l.id, name: x.name || null, phone: x.phone || null, temp: x.temp, status: x.status, note: x.note || null, week: x.week }));
+        r = await c.from('clients').delete().eq('listing_id', l.id); if (r.error) throw new Error('客戶：' + r.error.message);
+        if (clRows.length) { r = await c.from('clients').insert(clRows); if (r.error) throw new Error('客戶：' + r.error.message); }
+
+        const fbRows = (l.feedback || []).map(x => ({ id: x.id, listing_id: l.id, author_id: N2U.get(x.by) || null, body: x.text || '', created_at: x.at }));
+        r = await c.from('listing_feedback').delete().eq('listing_id', l.id); if (r.error) throw new Error('回饋：' + r.error.message);
+        if (fbRows.length) { r = await c.from('listing_feedback').insert(fbRows); if (r.error) throw new Error('回饋：' + r.error.message); }
+      }
+    }
+
+    /* 排班 */
+    const shGone = prev.shifts.filter(a => !now.shifts.some(b => b.id === a.id)).map(a => a.id);
+    if (shGone.length) { const r = await c.from('shifts').delete().in('id', shGone); if (r.error) throw new Error('刪排班：' + r.error.message); }
+    const shPrev = new Map(prev.shifts.map(x => [x.id, JSON.stringify(x)]));
+    const shRows = now.shifts.filter(x => shPrev.get(x.id) !== JSON.stringify(x))
+      .map(x => ({ id: x.id, user_id: N2U.get(x.uid), date: x.date, start_time: x.start, end_time: x.end }))
+      .filter(x => x.user_id);
+    if (shRows.length) { const r = await c.from('shifts').upsert(shRows); if (r.error) throw new Error('排班：' + r.error.message); }
+
+    /* 專區貼文。replies / interest 同樣整則重寫。 */
+    const poGone = prev.posts.filter(a => !now.posts.some(b => b.id === a.id)).map(a => a.id);
+    if (poGone.length) { const r = await c.from('posts').delete().in('id', poGone); if (r.error) throw new Error('刪貼文：' + r.error.message); }
+    const poPrev = new Map(prev.posts.map(x => [x.id, JSON.stringify(x)]));
+    const poDirty = now.posts.filter(x => poPrev.get(x.id) !== JSON.stringify(x));
+    if (poDirty.length) {
+      const KNOWN = ['id', 'zone', 'kind', 'by', 'at', 'title', 'body', 'cohort', 'pinned', 'replies', 'interest'];
+      const rows = poDirty.map(x => {
+        const extra = {}; Object.keys(x).forEach(k => { if (!KNOWN.includes(k)) extra[k] = x[k]; });
+        return { id: x.id, zone: x.zone, kind: x.kind || 'note', author_id: N2U.get(x.by) || null, title: x.title || null, body: x.body || null, cohort_id: x.cohort || 'all', pinned: !!x.pinned, payload: extra, created_at: x.at };
+      });
+      const r0 = await c.from('posts').upsert(rows); if (r0.error) throw new Error('貼文：' + r0.error.message);
+      for (const x of poDirty) {
+        let r = await c.from('post_replies').delete().eq('post_id', x.id); if (r.error) throw new Error('留言：' + r.error.message);
+        const rr = (x.replies || []).map(v => ({ id: v.id, post_id: x.id, author_id: N2U.get(v.by) || null, body: v.text || '', created_at: v.at }));
+        if (rr.length) { r = await c.from('post_replies').insert(rr); if (r.error) throw new Error('留言：' + r.error.message); }
+        r = await c.from('post_interest').delete().eq('post_id', x.id); if (r.error) throw new Error('我想接：' + r.error.message);
+        const ii = (x.interest || []).map(n => N2U.get(n)).filter(Boolean).map(u => ({ post_id: x.id, user_id: u }));
+        if (ii.length) { r = await c.from('post_interest').insert(ii); if (r.error) throw new Error('我想接：' + r.error.message); }
+      }
     }
 
     this._snap = now;
@@ -1336,7 +1445,7 @@ function shell(inner, r) {
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
     <div class="proto">${MODE === 'live'
-      ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>人員、梯次、人事檢核、營業員課程已全院共用；案件與排班仍只存這台。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
+      ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>人員、梯次、案件、排班、貼文、人事檢核、營業員課程皆全院共用；課程教材檔案仍只存這台。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
       : '原型示範版：資料為範例，只存在這台瀏覽器。'}</div></nav>
     <main id="main">${inner}</main></div>`;
 }
