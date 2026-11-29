@@ -86,6 +86,7 @@ const NAV = [
   ['shifts', '排班登記', u => can(u, 'shifts')],
   ['board', '排班總表', () => true],
   ['courses', '課程教材', () => true],
+  ['lic', '營業員課程', () => true],
   ['admin', '後台管理', u => can(u, 'admin')],
   ['me', '我的資料', () => true]
 ];
@@ -244,6 +245,10 @@ V.home = () => {
     const ns = DB.shifts.filter(s => s.uid === u.id && s.date >= TODAY_S).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start))[0];
     if (ns) todo.push(['shifts', `下次到班 ${mdw(ns.date)} ${ns.start}–${ns.end}`]);
     const nc = nextCourse(u.cohort); if (nc) todo.push(['courses', `下次上課 ${mdw(nc.date)} 第 ${nc.no} 堂・${nc.title}`]);
+    if (DB.lic.length) {
+      const my = DB.lic.filter(x => (x.signups || []).includes(u.id));
+      todo.push(['lic', my.length ? `營業員課程已報名 ${licDaysShort(my[0])} ${my[0].title}` : '營業員課程還沒報名，點這裡選時段', !my.length]);
+    }
   } else {
     const all = DB.listings, a = aggr(all, wk), b = aggr(all, pw);
     sub = `${roleName(u)}・今天 ${todayLabel()}`;
@@ -258,6 +263,10 @@ V.home = () => {
     const nc = nextCourse(latestCohort()); if (nc) todo.push(['courses', `${coName(nc.cohort)}下次上課 ${mdw(nc.date)} 第 ${nc.no} 堂`]);
     const unassigned = studentsOf().filter(s => !s.leaderId).length;
     if (unassigned && can(u, 'admin')) todo.push(['admin', `${unassigned} 位學員尚未分組`]);
+    if (DB.lic.length) {
+      const signed = new Set(DB.lic.flatMap(x => x.signups || [])).size, all = studentsOf().length;
+      todo.push(['lic', `營業員課程報名 ${signed}/${all} 人`, all > 0 && signed < all]);
+    }
   }
   const todoH = todo.length ? `<div class="todo">${todo.map(([h, t, hot]) => `<a href="#${h}" class="${hot ? 'hot' : ''}">${esc(t)}</a>`).join('')}</div>` : '';
   return ph(`${hi}，${esc(u.name)}`, sub) + todoH + body + `<div class="zones">${ZONES.map(zoneHTML).join('')}</div><p class="mute" style="font-size:13px;margin-top:18px">畫面上的人名、案件與數字都是原型用的範例資料。</p>`;

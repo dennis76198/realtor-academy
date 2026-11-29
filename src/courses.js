@@ -113,8 +113,7 @@ V.courses = () => {
   const tab = UI.crTab || 'list';
   const cs = DB.courses.filter(c => c.cohort === co).sort((a, b) => a.no - b.no);
   const past = cs.filter(c => c.date <= TODAY_S);
-  const myLic = DB.lic.filter(x => (x.signups || []).includes(ME.id)).length;
-  const tabs = [['list', '課程列表'], ['lib', `教材資料庫（${DB.library.length}）`], ['lic', `營業員課程${stu && myLic ? `（已報名 ${myLic}）` : DB.lic.length ? `（${DB.lic.length}）` : ''}`], ...(stu ? [] : [['att', '出席總表']])];
+  const tabs = [['list', '課程列表'], ['lib', `教材資料庫（${DB.library.length}）`], ...(stu ? [] : [['att', '出席總表']])];
   const tabH = `<div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="crTab" data-v="${k}">${l}</button>`).join('')}</div>`;
   let head;
   if (stu) {
@@ -126,9 +125,9 @@ V.courses = () => {
       <div class="legend" style="margin:8px 0 18px"><span><i style="background:var(--red)"></i>到＝出席</span><span><i style="background:var(--redbg);outline:1px solid var(--red)"></i>缺＝缺席</span><span><i style="background:var(--warnbg);outline:1px solid var(--warm)"></i>假＝請假</span></div>`;
   } else {
     head = ph('課程與教材', `${esc(coName(co))}共 ${cs.length} 堂，已上 ${past.length} 堂。${mg ? '每堂課可以上傳圖檔、PDF 和連結；共用的資料放「教材資料庫」。' : ''}`, mg ? `<button class="btn sm pri" data-act="addCourse">＋ 新增課程</button>` : '')
-      + (tab === 'lib' || tab === 'lic' ? '' : `<div class="row" style="margin-bottom:10px"><select id="crCo" data-chg="crCo" aria-label="梯次">${DB.cohorts.map(c => opt(c.id, c.name, co)).join('')}</select></div>`);
+      + (tab === 'lib' ? '' : `<div class="row" style="margin-bottom:10px"><select id="crCo" data-chg="crCo" aria-label="梯次">${DB.cohorts.map(c => opt(c.id, c.name, co)).join('')}</select></div>`);
   }
-  const body = tab === 'lib' ? libView() : tab === 'lic' ? vLic() : tab === 'att' && !stu ? attTable(co, cs) : (cs.map(c => courseHTML(c, stu, mg)).join('') || `<div class="empty">${mg ? '這一梯還沒有排課，按「新增課程」開始。' : '這一梯還沒有排課'}</div>`);
+  const body = tab === 'lib' ? libView() : tab === 'att' && !stu ? attTable(co, cs) : (cs.map(c => courseHTML(c, stu, mg)).join('') || `<div class="empty">${mg ? '這一梯還沒有排課，按「新增課程」開始。' : '這一梯還沒有排課'}</div>`);
   return head + tabH + body;
 };
 AFTER.courses = () => {

@@ -218,3 +218,14 @@ ACT.licJoin = el => {
   if (licFull(s)) return toast('這個場次已經額滿');
   s.signups.push(ME.id); save(); render(); toast(`已報名「${s.title}」`);
 };
+
+/* 獨立一頁，學員從左側欄直接進得來 —— 原本藏在「課程教材」的分頁裡太難找。 */
+V.lic = () => {
+  const stu = isStu(ME);
+  const n = DB.lic.length;
+  const mine = stu ? DB.lic.filter(s => (s.signups || []).includes(ME.id)).length : 0;
+  const sub = stu
+    ? (n ? (mine ? `已報名 ${mine} 個場次。選錯可以取消再重選。` : `共 ${n} 個場次，挑一個方便的時段報名。`) : '秘書還沒開放報名。')
+    : `共 ${n} 個場次。要新增或修改請到「後台管理 → 營業員課程」。`;
+  return ph('營業員課程', sub) + vLic();
+};
