@@ -695,7 +695,7 @@ function syncTagHTML() {
   if (MODE !== 'live') return `<span id="syncTag"></span>`;
   const S = SYNC;
   const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
-  const warn = S.pending ? `<span class="synctag hot">⚠ ${S.pending} 人還沒建雲端帳號</span>` : '';
+  const warn = S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '';
   return `<span id="syncTag" class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>${warn}`;
 }
 
@@ -2637,8 +2637,22 @@ V.admin = () => {
     + ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, perm: adPerm, data: adData }[tab])();
 };
 ACT.adTab = el => { UI.adTab = el.dataset.v; render(); };
+/* 只存在本機、還沒有 Supabase 登入帳號的人 */
+const noAccount = () => DB.users.filter(u => !u._uuid);
+
 function adPeople() {
   const F = UI.adF || (UI.adF = { co: '', role: '', q: '' });
+  const pend = MODE === 'live' ? noAccount() : [];
+  const pendBox = pend.length ? `<section class="card" style="border-color:var(--hot);background:var(--redbg);margin-bottom:14px">
+    <b class="t-hot">有 ${pend.length} 位還不能登入</b>
+    <p style="font-size:14.5px;margin:6px 0 10px">
+      這 ${pend.length} 位目前<b>只存在你這台電腦</b>：他們沒有登入帳號，其他人的電腦也看不到他們。<br>
+      原因是匯入的時候建帳號的功能還沒設定好。按下面的按鈕補建就會正常。
+    </p>
+    <div class="row" style="gap:8px;align-items:center">
+      <button class="btn pri" data-act="mkAccounts">替這 ${pend.length} 位建立登入帳號</button>
+      <span class="mute" style="font-size:13px">會產生隨機初始密碼，建完給你一份清單可下載。</span>
+    </div></section>` : '';
   let us = DB.users.slice();
   if (F.role) us = us.filter(u => F.role === 'leader' ? isStu(u) && u.isLeader : u.role === F.role);
   if (F.co) us = us.filter(u => u.cohort === F.co);
@@ -2654,7 +2668,7 @@ function adPeople() {
      <td>${st && !u.isLeader ? `<select aria-label="${esc(u.name)} 的小組" data-chg="uGrp" data-id="${esc(u.id)}"${dis}>${opt('', '未分組', u.leaderId)}${leadersOf(u.cohort).map(l => opt(l.id, `${l.groupName}（${l.name}）`, u.leaderId)).join('')}</select>` : st ? '<span class="mute">組長本人</span>' : '<span class="mute">—</span>'}</td>
      <td class="nw">${ed ? `<button class="btn sm ghost" data-act="resetPw" data-id="${esc(u.id)}">重設密碼</button>${u.id !== ME.id ? `<button class="btn sm ghost danger" data-act="delUser" data-id="${esc(u.id)}">移除</button>` : ''}` : ''}</td></tr>`;
   };
-  return `<div class="imp-card" data-xdrop="roster"><span class="lic link">${ico('up')}</span><div style="flex:1 1 260px"><b>用 Excel 匯入名單</b><p>把 Excel（.xlsx、.xls）或 CSV 拖到這裡，系統會自動建好帳號、梯次和小組，匯入前會先讓你確認。</p></div><label class="btn pri" style="cursor:pointer">${ico('up')}選擇 Excel 檔<input type="file" class="sr" accept=".xlsx,.xls,.csv" data-chg="impFile"></label><button class="btn" data-act="impTpl">${ico('down')}下載範本</button></div>
+  return pendBox + `<div class="imp-card" data-xdrop="roster"><span class="lic link">${ico('up')}</span><div style="flex:1 1 260px"><b>用 Excel 匯入名單</b><p>把 Excel（.xlsx、.xls）或 CSV 拖到這裡，系統會自動建好帳號、梯次和小組，匯入前會先讓你確認。</p></div><label class="btn pri" style="cursor:pointer">${ico('up')}選擇 Excel 檔<input type="file" class="sr" accept=".xlsx,.xls,.csv" data-chg="impFile"></label><button class="btn" data-act="impTpl">${ico('down')}下載範本</button></div>
    <div class="row" style="margin-bottom:12px"><select id="adCo" data-chg="adF" data-k="co" aria-label="梯次">${opt('', '全部梯次', F.co)}${DB.cohorts.map(c => opt(c.id, c.name, F.co)).join('')}</select>
     <select id="adRole" data-chg="adF" data-k="role" aria-label="身分">${opt('', '全部身分', F.role)}${ROLE_ORDER.map(r => opt(r, ROLES[r].n, F.role)).join('')}${opt('leader', '組長', F.role)}</select>
     <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
@@ -2844,6 +2858,47 @@ ACT.clearAll = async () => {
   await AUTH.signOut();
   ME = null; UI.menu = false; location.hash = '';
   render(); toast('已清空，請重新登入');
+};
+
+/* 替只存在本機的人補建 Supabase 登入帳號。
+   會走 admin-users Edge Function（service_role 留在伺服器端）。 */
+ACT.mkAccounts = async () => {
+  if (MODE !== 'live' || !SYNC.on) return toast('目前不是雲端模式');
+  const pend = noAccount();
+  if (!pend.length) return toast('每個人都有帳號了');
+  if (!(await askConfirm(`替這 ${pend.length} 位建立登入帳號？<br>系統會配發隨機初始密碼，建完給你一份可下載的清單。`, '建立', false))) return;
+
+  const t = document.createElement('div'); t.className = 'toast busy';
+  t.textContent = `正在建立 ${pend.length} 個帳號…`; document.body.appendChild(t);
+  const r = await AUTH.createUsers(pend.map(u => ({
+    student_no: u.id, name: u.name, role: u.role,
+    cohort_id: u.cohort || null, is_leader: !!u.isLeader
+  })));
+  t.remove();
+
+  if (!r.ok) {
+    return modal('建立失敗', `<div class="syncerr">${esc(r.msg)}</div>
+      <p style="font-size:14px;margin-top:10px">這些人還是只存在這台電腦。把上面這段訊息給工程師。</p>
+      <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+  }
+
+  // 建完要把雲端配發的 uuid 接回來，之後的異動才推得上去
+  await SYNC.push(); await SYNC.pull(); render();
+
+  const rows = r.created.map(c2 => { const u = IX.u.get(c2.student_no); return [c2.student_no, c2.name, u && u.cohort ? coName(u.cohort) : '', c2.email, c2.password]; });
+  UI.impDone = rows.map(x => [x[0], x[1], '', x[2], '', x[4]]);
+  modal('帳號建立完成', `
+    ${r.failed.length ? `<div class="syncerr" style="margin-bottom:10px"><b>${r.failed.length} 位失敗</b><br>${r.failed.map(f => esc(f.student_no + '：' + f.reason)).join('<br>')}</div>` : ''}
+    <p style="font-size:16px">成功建立 <b>${r.created.length}</b> 個帳號。</p>
+    <p class="mute" style="font-size:14px;margin-top:6px">初始密碼只會在這裡出現這一次，請先下載或複製再關閉。學員登入後可以自己改。</p>
+    <div class="scroll" style="max-height:44vh;overflow-y:auto;margin-top:10px;border:1px solid var(--line);border-radius:10px">
+      <table class="tbl"><thead><tr><th>編號</th><th>姓名</th><th>梯次</th><th>登入用 email</th><th>初始密碼</th></tr></thead>
+      <tbody>${rows.map(x => `<tr>${x.map((v, i) => `<td class="nw"${i === 0 || i === 4 ? ' style="font-weight:700"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="foot"><button class="btn" data-act="mkCopy">${ico('copy')}複製清單</button><button class="btn" data-act="impAcct">${ico('down')}下載 Excel</button><button class="btn pri" data-act="closeModal">完成</button></div>`, { wide: true });
+};
+ACT.mkCopy = () => {
+  const rows = UI.impDone || [];
+  copyText('編號\t姓名\t登入用 email\t初始密碼\n' + rows.map(x => [x[0], x[1], x[3], x[5]].join('\t')).join('\n'));
 };
 
 const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五'];

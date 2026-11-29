@@ -34,7 +34,7 @@ function syncTagHTML() {
   if (MODE !== 'live') return `<span id="syncTag"></span>`;
   const S = SYNC;
   const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
-  const warn = S.pending ? `<span class="synctag hot">⚠ ${S.pending} 人還沒建雲端帳號</span>` : '';
+  const warn = S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '';
   return `<span id="syncTag" class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>${warn}`;
 }
 
