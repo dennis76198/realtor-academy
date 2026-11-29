@@ -376,7 +376,7 @@ CHG.impSheet = el => { UI.imp.sheet = el.value; showImport(); };
   document.addEventListener('dragleave', e => { const z = zone(e); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
   document.addEventListener('drop', e => { const z = zone(e); if (!z) return; e.preventDefault(); z.classList.remove('over'); handleRoster(e.dataTransfer?.files?.[0]); });
 }
-ACT.impGo = () => {
+ACT.impGo = async () => {
   const P = UI.imp?.plan; if (!P || !can(ME, 'admin')) return;
   const defPw = ($('#impPw')?.value || '').trim() || '1234';
   P.newCo.forEach(nm => DB.cohorts.push({ id: P.coIds['new:' + nm], name: nm, start: TODAY_S, end: ymd(addDays(TODAY, 63)) }));
@@ -404,12 +404,40 @@ ACT.impGo = () => {
     if (it.status === 'new' || it.pw) acct.push([u.id, u.name, it.isLeader ? '組長' : ROLES[u.role].n, cohort ? impCo(P, it.cohort) : '', '', u.pw, it]);
   });
   live.forEach(it => { if (it.role === 'student' && !it.isLeader && it.target) { const u = DB.users.find(x => x.id === it.uid); u.leaderId = it.target.file ? it.target.file.uid : it.target.id; } });
+
+  /* 雲端模式：真的去 Supabase 建帳號。少了這一步，匯入的人只存在本機，
+     下一次 pull 就會被雲端那份覆蓋掉 —— 學員「過一陣子就消失」的原因。 */
+  let cloudErr = '';
+  if (MODE === 'live' && SYNC.on) {
+    const need = live.filter(it => it.status === 'new').map(it => {
+      const u = IX.u.get(it.uid);
+      return { student_no: u.id, name: u.name, role: u.role, cohort_id: u.cohort || null, is_leader: !!u.isLeader };
+    });
+    if (need.length) {
+      const t = document.createElement('div'); t.className = 'toast busy';
+      t.textContent = `正在建立 ${need.length} 個雲端帳號…`; document.body.appendChild(t);
+      const r = await AUTH.createUsers(need);
+      t.remove();
+      if (!r.ok) cloudErr = r.msg;
+      else {
+        r.created.forEach(c2 => {
+          const u = IX.u.get(c2.student_no);
+          if (u) { u._uuid = null; u.pw = c2.password; }          // 密碼改用系統產生的
+          const row = acct.find(a => a[0] === c2.student_no);
+          if (row) row[5] = c2.password;
+        });
+        if (r.failed.length) cloudErr = r.failed.map(f => `${f.student_no}：${f.reason}`).join('；');
+      }
+    }
+  }
   save();
   acct.forEach(a => { const u = IX.u.get(a[0]); a[4] = isStu(u) ? grpName(u) : ''; a.pop(); });
   UI.impDone = acct;
   const nNew = live.filter(it => it.status === 'new').length, nUp = live.length - nNew;
   closeModal(); UI.adTab = 'people'; render();
-  modal('名單建檔完成', `<p style="font-size:16px">新增 <b>${nNew}</b> 人${nUp ? `、更新 <b>${nUp}</b> 人` : ''}${P.newCo.length ? `，新增梯次 ${P.newCo.map(esc).join('、')}` : ''}${P.newGroups.length ? `，建立 ${P.newGroups.length} 個小組` : ''}。</p>
+  // 重新拉一次，把 Supabase 配發的 uuid 接回本機，之後的異動才推得上去
+  if (MODE === 'live' && SYNC.on && !cloudErr) { await SYNC.push(); await SYNC.pull(); render(); }
+  modal('名單建檔完成', `${cloudErr ? `<div class="syncerr" style="margin-bottom:10px"><b>⚠ 雲端帳號沒有建立成功</b><br>${esc(cloudErr)}<br>這些人目前只存在這台電腦，其他人看不到，而且重新整理後可能消失。請把這段訊息給工程師。</div>` : ''}<p style="font-size:16px">新增 <b>${nNew}</b> 人${nUp ? `、更新 <b>${nUp}</b> 人` : ''}${P.newCo.length ? `，新增梯次 ${P.newCo.map(esc).join('、')}` : ''}${P.newGroups.length ? `，建立 ${P.newGroups.length} 個小組` : ''}。</p>
    ${acct.length ? `<p class="mute" style="margin-top:8px;font-size:14.5px">下面是 ${acct.length} 個帳號的登入資料，可以下載成 Excel 或複製後發給學員。</p><div class="scroll" style="max-height:40vh;overflow-y:auto;margin-top:10px;border:1px solid var(--line);border-radius:10px"><table class="tbl"><thead><tr><th>編號</th><th>姓名</th><th>身分</th><th>梯次</th><th>小組</th><th>初始密碼</th></tr></thead><tbody>${acct.map(a => `<tr>${a.map((v, i) => `<td class="nw"${i === 0 ? ' style="font-weight:700"' : ''}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
    <div class="foot">${acct.length ? `<button class="btn" data-act="impCopy">${ico('copy')}複製帳號密碼</button><button class="btn" data-act="impAcct">${ico('down')}下載帳號清單 Excel</button>` : ''}<button class="btn pri" data-act="closeModal">完成</button></div>`, { wide: true });
 };

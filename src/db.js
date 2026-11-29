@@ -109,6 +109,28 @@ const AUTH = {
   }
 };
 
+/* 批次建立雲端帳號。service_role 在 Edge Function 裡，不會進瀏覽器；
+   那支函式也會先確認呼叫者確實是院長或秘書。
+   回傳 { ok, created:[{student_no,name,email,password}], failed:[...] } */
+AUTH.createUsers = async function (list) {
+  const c = SB.client();
+  if (!c) return { ok: false, msg: '雲端連線尚未就緒' };
+  const { data } = await c.auth.getSession();
+  if (!data?.session) return { ok: false, msg: '尚未登入' };
+  try {
+    const res = await fetch(SB.url + '/functions/v1/admin-users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SB.key, Authorization: 'Bearer ' + data.session.access_token },
+      body: JSON.stringify({ action: 'create', users: list })
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, msg: j.error || ('HTTP ' + res.status) };
+    return { ok: true, created: j.created || [], failed: j.failed || [] };
+  } catch (e) {
+    return { ok: false, msg: e.message || String(e) };
+  }
+};
+
 /* profiles 那一列 → 原本畫面在用的 user 物件形狀。
    這層對應讓既有的 UI 程式碼先不用改，資料再一個模組一個模組搬。 */
 function profileToUser(p) {

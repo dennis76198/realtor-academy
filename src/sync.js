@@ -13,6 +13,7 @@
 
 const SYNC = {
   on: false,          // 這次登入有沒有成功 pull 過
+  pending: 0,         // 本機有、雲端還沒有帳號的人數
   state: 'idle',      // 'idle' | 'pulling' | 'pushing' | 'ok' | 'error'
   msg: '',
   at: 0,              // 上次同步成功的時間
@@ -33,7 +34,8 @@ function syncTagHTML() {
   if (MODE !== 'live') return `<span id="syncTag"></span>`;
   const S = SYNC;
   const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
-  return `<span id="syncTag" class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>`;
+  const warn = S.pending ? `<span class="synctag hot">⚠ ${S.pending} 人還沒建雲端帳號</span>` : '';
+  return `<span id="syncTag" class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>${warn}`;
 }
 
 /* ---------- uuid ↔ 編號 ---------- */
@@ -73,6 +75,11 @@ SYNC.pull = async function () {
     DB.cohorts = co.data.map(x => ({ id: x.id, name: x.name, start: x.start_date, end: x.end_date }))
       .sort((a, b) => a.start.localeCompare(b.start));
 
+    /* ⚠️ 還沒建立雲端帳號的人（_uuid 是空的）必須留著。
+       直接用雲端那份覆蓋 DB.users 的話，Excel 剛匯入、帳號還沒建好的
+       學員會在下一次 pull 被整批抹掉 —— 那是實際發生過的資料遺失。 */
+    const pendingUsers = (DB.users || []).filter(u => !u._uuid);
+
     // 小組：資料庫是一張表，本機是「組長身上掛 groupName、組員掛 leaderId」
     const gById = new Map(gr.data.map(g => [g.id, g]));
     DB.users = pf.data.filter(p => p.status === 'active').map(p => {
@@ -85,6 +92,8 @@ SYNC.pull = async function () {
         ...(leaderNo ? { leaderId: leaderNo } : {}),
       };
     });
+    if (pendingUsers.length) DB.users = DB.users.concat(pendingUsers);
+    this.pending = pendingUsers.length;
 
     // 還沒指定組長的小組 → groupPlan
     DB.groupPlan = {};
