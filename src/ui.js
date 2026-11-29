@@ -147,14 +147,48 @@ V.login = () => `<div class="login">
    <div><p class="mute" style="font-size:14px;margin-bottom:8px">原型示範帳號（密碼都是 1234），點一下直接進入：</p>
    <div class="demo">${demoAccounts().map(([id, l]) => `<button class="btn sm" data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}<small>${esc(id)}</small></button>`).join('')}</div></div>
   </section></div>`;
-FORMS.login = f => {
+FORMS.login = async f => {
   const id = f.id.value.trim().toUpperCase(), pw = f.pw.value;
+  const err = $('#lgErr'), btn = f.querySelector('button[type=submit]');
+
+  // 先問雲端。帳號是真的就走線上模式，資料全院共用。
+  if (SB.ready()) {
+    err.textContent = ''; btn.disabled = true; btn.textContent = '登入中…';
+    const r = await AUTH.signIn(id, pw);
+    btn.disabled = false; btn.textContent = '登入';
+    if (r.ok) { loginLive(r.profile); return; }
+    // 雲端說沒這個人，再看看是不是原型的示範帳號
+    const demo = DB.users.find(x => x.id.toUpperCase() === id);
+    if (!demo || demo.pw !== pw) { err.textContent = r.msg; return; }
+    loginAs(demo.id);
+    return;
+  }
+
+  // 雲端還沒載好（或離線）：維持原型行為，公開的示範網址照樣能試玩
   const u = DB.users.find(x => x.id.toUpperCase() === id);
-  if (!u || u.pw !== pw) { $('#lgErr').textContent = '編號或密碼不正確'; return; }
+  if (!u || u.pw !== pw) { err.textContent = '編號或密碼不正確'; return; }
   loginAs(u.id);
 };
+
+/* 線上模式登入成功：把 profiles 那一列接成畫面在用的 user 物件。
+   資料本身還在逐模組搬，所以先沿用本機那份；身分已經是真的了。 */
+function loginLive(p) {
+  const u = profileToUser(p);
+  const local = IX.u.get(u.id);
+  if (local) { Object.assign(local, u); ME = local; }
+  else { DB.users.push(u); reindex(); ME = u; }
+  UI.menu = false; UI.askedLeader = false;
+  try { localStorage.setItem(KEY + '-me', u.id); } catch (e) { /* */ }
+  if (location.hash.slice(1) && route() !== location.hash.slice(1)) location.hash = 'home';
+  render();
+}
 ACT.loginAs = el => { closeModal(); loginAs(el.dataset.id); };
-ACT.logout = () => { ME = null; UI.menu = false; try { localStorage.removeItem(KEY + '-me'); } catch (e) { /* */ } location.hash = ''; render(); };
+ACT.logout = async () => {
+  ME = null; UI.menu = false;
+  try { localStorage.removeItem(KEY + '-me'); } catch (e) { /* */ }
+  await AUTH.signOut();
+  location.hash = ''; render();
+};
 ACT.toggleMenu = () => { UI.menu = !UI.menu; render(); };
 ACT.closeMenu = () => { UI.menu = false; };
 
@@ -335,8 +369,13 @@ V.me = () => {
    ${isStu(u) && !u.isLeader ? `<form class="card full" data-form="leader"><b>選擇組長</b><p class="mute" style="margin:4px 0 12px;font-size:14px">選擇後，你的案件數據會累計到該組。</p>${leaderPicker(u.leaderId)}<div style="margin-top:12px"><button class="btn pri">確認</button></div></form>` : ''}
    ${isStu(u) && u.isLeader ? `<div class="card full"><b>${esc(u.groupName)}的組員</b><div class="row" style="margin-top:10px">${studentsOf({ leader: u.id }).map(m => `<span class="tag">${esc(m.name)}</span>`).join('')}</div><p class="mute" style="font-size:13px;margin-top:10px">組長身分由後台設定。</p></div>` : ''}</div>`;
 };
-FORMS.pw = f => {
-  if (f.old.value !== ME.pw) return toast('目前密碼不正確');
+FORMS.pw = async f => {
   if (f.n1.value !== f.n2.value) return toast('兩次輸入的新密碼不一樣');
+  if (MODE === 'live') {
+    const r = await AUTH.changePassword(f.old.value, f.n1.value);
+    if (!r.ok) return toast(r.msg);
+    f.reset(); return toast('密碼已更新');
+  }
+  if (f.old.value !== ME.pw) return toast('目前密碼不正確');
   ME.pw = f.n1.value; save(); f.reset(); toast('密碼已更新');
 };
