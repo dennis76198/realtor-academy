@@ -3479,8 +3479,22 @@ document.addEventListener('click', e => {
   if (!a || a.disabled) return;
   const f = ACT[a.dataset.act]; if (!f) return;
   if (a.tagName === 'A' && a.getAttribute('href') === '#courses') e.preventDefault();
-  f(a, e);
+  /* 動作丟出例外時，原本會整個靜悄悄什麼都沒發生 —— 使用者只看到「按了沒反應」，
+     完全無從判斷。一律接住並顯示出來。 */
+  try {
+    const r = f(a, e);
+    if (r && typeof r.then === 'function') r.catch(showActErr);
+  } catch (err) { showActErr(err); }
 });
+function showActErr(err) {
+  console.error(err);
+  const m = (err && (err.message || err.error_description)) || String(err);
+  try {
+    modal('這個動作出錯了', `<div class="syncerr">${esc(m)}</div>
+      <p style="font-size:14px;margin-top:10px">資料沒有被改動。把這段訊息給工程師就能定位問題。</p>
+      <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+  } catch (e) { alert('出錯了：' + m); }
+}
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
