@@ -26,14 +26,41 @@ function reportBody(R, forExport) {
   }
   h += `<h3 class="h3">${esc(S.name)}每週明細 <span class="mute">近 6 週</span></h3><div class="scroll"><table class="tbl"><thead><tr><th>週次</th>${mhead()}</tr></thead><tbody>${weeks.slice().reverse().map((w, i) => `<tr data-brk${w === wk ? ' style="font-weight:700"' : ''}><td class="nw">${wkLabel(w)}</td>${mrow(ser[5 - i])}</tr>`).join('')}</tbody></table></div>`;
   const keys = ['cases', 'posts', 'buyers', 'shows', 'hot', 'warm', 'cold', 'offers', 'deals'];
-  const groups = S.leaders.map(l => { const m = studentsOf({ leader: l.id }); return { l, m, a: aggr(lsOf(m), wk) }; }).sort((x, y) => y.a.shows - x.a.shows || y.a.cases - x.a.cases);
-  const un = S.lock ? [] : users.filter(u => !u.leaderId);
-  const rowsG = groups.map((g, i) => {
-    const open = forExport ? R.expAll : (S.lock || UI.open['g' + g.l.id]);
-    const mem = open ? g.m.map(u => ({ u, a: aggr(IX.byUser.get(u.id) || [], wk) })).sort((x, y) => y.a.shows - x.a.shows || y.a.cases - x.a.cases).map(({ u, a }) => `<tr class="sub" data-brk><td class="nw">${esc(u.name)}${u.isLeader ? ' <span class="tag">組長</span>' : ''}</td><td></td>${mrow(a, keys)}</tr>`).join('') : '';
-    return `<tr class="grp" data-brk><td class="nw">${forExport ? '' : `<button class="exp" data-act="grpOpen" data-id="${g.l.id}" aria-expanded="${!!open}">${open ? '−' : '+'} `}${i + 1}. ${esc(g.l.groupName)}${forExport ? '' : '</button>'}<span class="mute" style="font-weight:400;font-size:13px"> 組長 ${esc(g.l.name)}</span></td><td class="nw mute">${R.co || S.lock ? g.m.length + ' 人' : esc(coName(g.l.cohort))}</td>${mrow(g.a, keys)}</tr>${mem}`;
-  }).join('') + (un.length ? `<tr class="grp" data-brk><td>未分組</td><td class="mute">${un.length} 人</td>${mrow(aggr(lsOf(un), wk), keys)}</tr>` : '');
-  h += `<h3 class="h3">小組與個人 <span class="mute">${wkLabel(wk)}・依帶看排序${S.lock ? '' : '，點小組展開組員'}</span></h3><div class="scroll"><table class="tbl"><thead><tr><th>小組</th><th>${R.co || S.lock ? '人數' : '梯次'}</th>${mhead(keys)}</tr></thead><tbody>${rowsG}</tbody></table></div>`;
+  const byShows = (x, y) => y.a.shows - x.a.shows || y.a.cases - x.a.cases;
+  const grpOf = l => { const m = studentsOf({ leader: l.id }); return { l, m, a: aggr(lsOf(m), wk) }; };
+  /* 全院視角用三層：梯次 → 小組 → 個人。只看一梯（或組長本人）時沒有
+     第一層，維持兩層就好，不然每次都要多點一下。 */
+  const byCo = !S.lock && !R.co;
+  const pad = d => d ? ` style="padding-left:${(d * 1.6).toFixed(1)}em"` : '';
+  const isOpen = k => forExport ? R.expAll : !!UI.open[k];
+  const exp = (k, open, label) => forExport ? label
+    : `<button class="exp" data-act="rowOpen" data-k="${esc(k)}" aria-expanded="${!!open}">${open ? '−' : '+'} ${label}</button>`;
+
+  const memRows = (m, d) => m.map(u => ({ u, a: aggr(IX.byUser.get(u.id) || [], wk) })).sort(byShows)
+    .map(({ u, a }) => `<tr class="sub" data-brk><td class="nw"${pad(d)}>${esc(u.name)}${u.isLeader ? ' <span class="tag">組長</span>' : ''}</td><td></td>${mrow(a, keys)}</tr>`).join('');
+
+  /* 一梯之內的小組，外加該梯沒選組長的人 */
+  const grpRows = (gs, un, d, kp) => {
+    let out = gs.map((g, i) => {
+      const k = 'g' + g.l.id, open = S.lock || isOpen(k);
+      return `<tr class="grp" data-brk><td class="nw"${pad(d)}>${exp(k, open, `${i + 1}. ${esc(g.l.groupName)}`)}<span class="mute" style="font-weight:400;font-size:13px"> 組長 ${esc(g.l.name)}</span></td><td class="nw mute">${g.m.length} 人</td>${mrow(g.a, keys)}</tr>${open ? memRows(g.m, d + 1) : ''}`;
+    }).join('');
+    if (un.length) {
+      const k = 'un' + kp, open = isOpen(k);
+      out += `<tr class="grp" data-brk><td class="nw"${pad(d)}>${exp(k, open, '未分組')}</td><td class="nw mute">${un.length} 人</td>${mrow(aggr(lsOf(un), wk), keys)}</tr>${open ? memRows(un, d + 1) : ''}`;
+    }
+    return out;
+  };
+
+  const rowsG = byCo
+    ? DB.cohorts.map(c => {
+      const st = studentsOf({ cohort: c.id }), k = 'co' + c.id, open = isOpen(k);
+      const inner = open ? grpRows(leadersOf(c.id).map(grpOf).sort(byShows), st.filter(u => !u.leaderId), 1, c.id) : '';
+      return `<tr class="grp" data-brk><td class="nw">${exp(k, open, `<b>${esc(c.name)}</b>`)}</td><td class="nw mute">${st.length} 人</td>${mrow(aggr(lsOf(st), wk), keys)}</tr>${inner}`;
+    }).join('')
+    : grpRows(S.leaders.map(grpOf).sort(byShows), S.lock ? [] : users.filter(u => !u.leaderId), 0, R.co || 'me');
+
+  h += `<h3 class="h3">${byCo ? '各梯小組與個人' : '小組與個人'} <span class="mute">${wkLabel(wk)}・依帶看排序${S.lock ? '' : byCo ? '，點梯次展開小組，再點小組展開組員' : '，點小組展開組員'}</span></h3><div class="scroll"><table class="tbl"><thead><tr><th>${byCo ? '梯次／小組' : '小組'}</th><th>人數</th>${mhead(keys)}</tr></thead><tbody>${rowsG}</tbody></table></div>`;
   return h;
 }
 V.reports = () => {
@@ -46,7 +73,7 @@ V.reports = () => {
     + `<div id="rep">${reportBody(R)}</div>`;
 };
 CHG.rp = el => { UI.rp[el.dataset.k] = el.value; render(); };
-ACT.grpOpen = el => { UI.open['g' + el.dataset.id] = !UI.open['g' + el.dataset.id]; render(); };
+ACT.rowOpen = el => { const k = el.dataset.k; UI.open[k] = !UI.open[k]; render(); };
 function repExportNode() {
   const R = { ...UI.rp, expAll: true }, S = scopeOf(R);
   return stage(`<div class="ex" style="width:1180px"><div class="xh"><div><h1>未來仲介研究所-房仲實戰學院・數據報表</h1><p>${esc(S.name)}・${wkLabel(R.wk)}（第 ${wkNo(R.wk)} 週）</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${reportBody(R, true)}</div>`);
