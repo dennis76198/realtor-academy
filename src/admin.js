@@ -40,7 +40,9 @@ function adPeople() {
   const row = u => {
     const ed = can(ME, 'editUser', u), dis = ed ? '' : ' disabled', st = isStu(u);
     const roles = ROLE_ORDER.filter(r => r !== 'dean' || can(ME, 'setDean'));
-    return `<tr><td class="hr-cell">${ed && u.id !== ME.id ? `<label class="hr-box"><input type="checkbox" data-chg="selUser" data-id="${esc(u.id)}"${UI.selU?.has(u.id) ? ' checked' : ''}><span></span></label>` : ''}</td><td class="nw"><b>${esc(u.id)}</b></td><td class="nw">${esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
+    return `<tr><td class="hr-cell">${ed && u.id !== ME.id ? `<label class="hr-box"><input type="checkbox" data-chg="selUser" data-id="${esc(u.id)}"${UI.selU?.has(u.id) ? ' checked' : ''}><span></span></label>` : ''}</td><td class="nw"><b>${esc(u.id)}</b></td><td class="nw">${ed
+       ? `<input class="nm" value="${esc(u.name)}" data-chg="uName" data-id="${esc(u.id)}" aria-label="${esc(u.id)} 的姓名" style="width:7em">`
+       : esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
      <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
      <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? esc(u.groupName) : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
      <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
@@ -281,6 +283,18 @@ ACT.mkCopy = () => {
   copyText('編號\t姓名\t登入用 email\t初始密碼\n' + rows.map(x => [x[0], x[1], x[3], x[5]].join('\t')).join('\n'));
 };
 
+/* 姓名可以直接改 —— Excel 匯入打錯字、或要改顯示名稱時不用動資料庫。
+   編號是身分識別不能改（改了等於換一個人），要換編號得移除重建。 */
+CHG.uName = el => {
+  const u = IX.u.get(el.dataset.id); if (!u) return;
+  const v = el.value.trim();
+  if (!v) { el.value = u.name; return toast('姓名不能空白'); }
+  if (v === u.name) return;
+  u.name = v; save();
+  if (ME && ME.id === u.id) render();   // 改到自己就順便更新右上角
+  toast('已更名為 ' + v);
+};
+
 /* ---- 批次選取與移除 ---- */
 CHG.selUser = el => { const id = el.dataset.id; UI.selU = UI.selU || new Set(); el.checked ? UI.selU.add(id) : UI.selU.delete(id); rerender(); };
 CHG.selAll = el => {
@@ -359,7 +373,7 @@ function adData() {
    <div class="card" style="border-color:var(--hot)"><b>清空示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把範例的學員、案件、貼文、排班、課程全部刪掉，留下一個乾淨的系統，再用 Excel 匯入真實名單。排班時段等設定會保留。<br><b class="t-hot">清空後會自動登出。</b></p><button class="btn danger" data-act="clearAll">清空示範資料</button></div></div>`;
 }
 ACT.resetDemo = async () => { if (await askConfirm('把所有資料還原成範例？這台瀏覽器裡的修改都會清掉。', '重設')) { const id = ME.id; resetDemo(); ME = IX.u.get(id) || IX.u.get('A001'); UI.rv = UI.rp = UI.bl = UI.bd = null; render(); toast('已重設示範資料'); } };
-ACT.exportJson = () => saveText(`房仲實戰學院_資料_${TODAY_S}.json`, JSON.stringify(DB, null, 1));
+ACT.exportJson = () => saveText(`未來仲介研究所-房仲實戰學院_資料_${TODAY_S}.json`, JSON.stringify(DB, null, 1));
 
 /* ========== 用 Excel 匯入名單 ========== */
 let XLSX_P = null;
@@ -557,7 +571,7 @@ ACT.impAcct = () => runExport(async () => {
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '帳號清單');
   await saveBlob(`學員帳號清單_${TODAY_S}.xlsx`, new Blob([X.write(wb, { bookType: 'xlsx', type: 'array' })]), 'file');
 }, '正在產生 Excel…');
-ACT.impCopy = () => copyText(`房仲實戰學院 學員系統帳號\n${UI.impDone.map(a => `${a[1]}（${a[3] || a[2]}${a[4] ? '・' + a[4] : ''}）編號 ${a[0]}，密碼 ${a[5]}`).join('\n')}\n登入後請到「我的資料」修改密碼。`);
+ACT.impCopy = () => copyText(`未來仲介研究所-房仲實戰學院 學員系統帳號\n${UI.impDone.map(a => `${a[1]}（${a[3] || a[2]}${a[4] ? '・' + a[4] : ''}）編號 ${a[0]}，密碼 ${a[5]}`).join('\n')}\n登入後請到「我的資料」修改密碼。`);
 ACT.impTpl = () => runExport(async () => {
   const X = await loadXLSX(), nxt = DB.cohorts.length + 1, cn = `第${CN_NUM[nxt] || nxt}梯`;
   const ws = X.utils.aoa_to_sheet([['編號', '姓名', '身分', '梯次', '小組', '手機', '密碼'], ['', '王小明', '組長', cn, '衝刺組', '0912-345-678', ''], ['', '陳美玲', '學員', cn, '衝刺組', '', ''], ['', '林志豪', '學員', cn, '衝刺組', '', ''], ['', '黃怡君', '組長', cn, '旭日組', '', ''], ['', '張家豪', '學員', cn, '旭日組', '', ''], ['', '李助教', '助教', '', '', '', '']]);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>房仲實戰學院 學員系統</title>
+<title>未來仲介研究所-房仲實戰學院 學員系統</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700;900&display=swap">
@@ -506,6 +506,9 @@ a.lname{color:var(--slate)}
 .syncerr{margin-top:6px;padding:6px 8px;border:1px solid var(--hot);border-radius:6px;background:var(--redbg);color:var(--hot);font-size:11px;line-height:1.45;word-break:break-word}
 .chip.ghost{opacity:.75;border-style:dashed}
 .chip.ghost:hover{opacity:1;border-style:solid}
+.tbl input.nm{background:transparent;border:1px solid transparent;border-radius:6px;padding:3px 6px;font:inherit;color:inherit}
+.tbl input.nm:hover{border-color:var(--line)}
+.tbl input.nm:focus{border-color:var(--red);background:var(--bg);outline:none}
 
 </style>
 </head>
@@ -1613,7 +1616,7 @@ function shell(inner, r) {
     <hr><div class="lbl">切換示範身分（原型用）</div>
     ${demoAccounts().map(([id, l]) => `<button data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}・${esc(uName(id))}${id === ME.id ? ' <span class="mute">（目前）</span>' : ''}</button>`).join('')}
     <hr><button data-act="logout">${ico('logout')}登出</button></div>` : '';
-  return `<header class="top"><a class="brand" href="#home">${seal('實')}<div><b>房仲實戰學院</b><br><span>學員系統</span></div></a>
+  return `<header class="top"><a class="brand" href="#home">${seal('實')}<div><b>未來仲介研究所-房仲實戰學院</b><br><span>學員系統</span></div></a>
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
     <div class="proto">${MODE === 'live'
@@ -1648,7 +1651,7 @@ function loginAs(id) {
 /* ---- 登入 ---- */
 V.login = () => `<div class="login">
   <section class="lhero"><div class="bigseal" aria-hidden="true"><span>實</span><span>戰</span><span>學</span><span>院</span></div>
-  <div><h1>房仲實戰學院</h1><p>發案、帶看、客戶溫度，每週的進度都在這裡。用你的學員編號登入。</p></div></section>
+  <div><h1>未來仲介研究所-房仲實戰學院</h1><p>發案、帶看、客戶溫度，每週的進度都在這裡。用你的學員編號登入。</p></div></section>
   <section class="lform"><h2>登入</h2>
    <form data-form="login" class="grid" style="display:grid;gap:12px">
     <label class="f">學員編號<input id="lgId" name="id" autocomplete="username" placeholder="例如 5-002" required></label>
@@ -2154,7 +2157,7 @@ CHG.rp = el => { UI.rp[el.dataset.k] = el.value; render(); };
 ACT.grpOpen = el => { UI.open['g' + el.dataset.id] = !UI.open['g' + el.dataset.id]; render(); };
 function repExportNode() {
   const R = { ...UI.rp, expAll: true }, S = scopeOf(R);
-  return stage(`<div class="ex" style="width:1180px"><div class="xh"><div><h1>房仲實戰學院・數據報表</h1><p>${esc(S.name)}・${wkLabel(R.wk)}（第 ${wkNo(R.wk)} 週）</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${reportBody(R, true)}</div>`);
+  return stage(`<div class="ex" style="width:1180px"><div class="xh"><div><h1>未來仲介研究所-房仲實戰學院・數據報表</h1><p>${esc(S.name)}・${wkLabel(R.wk)}（第 ${wkNo(R.wk)} 週）</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${reportBody(R, true)}</div>`);
 }
 ACT.repPng = () => runExport(async () => toPNG(repExportNode(), `數據報表_${scopeOf(UI.rp).name}_${UI.rp.wk}.png`));
 ACT.repPdf = () => runExport(async () => toPDF(repExportNode(), `數據報表_${scopeOf(UI.rp).name}_${UI.rp.wk}.pdf`, 'l'));
@@ -2190,7 +2193,7 @@ function newsHTML(B) {
   const gmax = Math.max(1, ...D.groups.map(g => g.a.shows));
   const tt = a.hot + a.warm + a.cold || 1;
   return `<div class="nws" id="nws">
-   <div class="nws-mast"><div><div class="nws-k">房仲實戰學院</div><div class="nws-t">週快報</div></div><div class="nws-wk"><b>第 ${wkNo(D.wk)} 週</b><br>${wkLabel(D.wk)}<br>${esc(D.scope)}・${D.n} 位學員</div></div>
+   <div class="nws-mast"><div><div class="nws-k">未來仲介研究所-房仲實戰學院</div><div class="nws-t">週快報</div></div><div class="nws-wk"><b>第 ${wkNo(D.wk)} 週</b><br>${wkLabel(D.wk)}<br>${esc(D.scope)}・${D.n} 位學員</div></div>
    <div class="nws-head">${esc(D.scope)}本週帶看 ${nf(a.shows)} 組，發案 ${nf(a.cases)} 件${b.shows ? `，帶看比上週 ${pct(a.shows, b.shows)}` : ''}</div>
    <div class="nws-kpi">${k.map(([l, v, p, u]) => `<div><span>${l}</span><b>${nf(v)}<small>${u}</small></b><em class="${v >= p ? 'up' : 'dn'}">${v === p ? '持平' : (v > p ? '+' : '−') + nf(Math.abs(v - p))} 比上週</em></div>`).join('')}</div>
    <div class="nws-cols"><div>
@@ -2202,11 +2205,11 @@ function newsHTML(B) {
      <h3>成交喜報</h3>${D.deals.length ? D.deals.slice(0, 4).map(l => `<div class="nws-deal"><b>賀</b><span>${esc(uName(l.uid))}・${esc(l.district)}${esc(l.type)}<br><small>${esc(l.title)}</small></span></div>`).join('') : '<p>本週還在醞釀中，下週見！</p>'}
    </div></div>
    ${D.note ? `<div class="nws-note"><b>院長叮嚀</b><p>${esc(D.note)}</p></div>` : ''}
-   <div class="nws-foot"><span>房仲實戰學院 學員系統</span><span>產出 ${fmtAt(new Date().toISOString())}</span></div></div>`;
+   <div class="nws-foot"><span>未來仲介研究所-房仲實戰學院 學員系統</span><span>產出 ${fmtAt(new Date().toISOString())}</span></div></div>`;
 }
 function dmHTML(B) {
   const D = bulData(B), a = D.a;
-  return `<div class="dm" id="dm"><div class="dm-top"><span class="dm-seal">實戰</span><div><b>房仲實戰學院</b><br>第 ${wkNo(D.wk)} 週戰報・${wkLabel(D.wk)}</div></div>
+  return `<div class="dm" id="dm"><div class="dm-top"><span class="dm-seal">實戰</span><div><b>未來仲介研究所-房仲實戰學院</b><br>第 ${wkNo(D.wk)} 週戰報・${wkLabel(D.wk)}</div></div>
    <div class="dm-big"><small>${esc(D.scope)}本週帶看</small><b>${nf(a.shows)}</b><span>組</span></div>
    <div class="dm-row"><div><b>${nf(a.cases)}</b><small>件發案</small></div><div><b>${nf(a.buyers)}</b><small>組買方</small></div><div><b>${nf(a.hot)}</b><small>位熱客戶</small></div></div>
    <div class="dm-stars">${D.stars.map(([t, s, key, u]) => `<div><small>${t}</small><b>${esc(s.u.name)}</b><span>${nf(s.a[key])} ${u.replace('熱客戶', '')}</span></div>`).join('')}</div>
@@ -2214,7 +2217,7 @@ function dmHTML(B) {
 }
 function bulText(B) {
   const D = bulData(B), a = D.a, b = D.b, L = [];
-  L.push(`【房仲實戰學院 週快報｜第${wkNo(D.wk)}週 ${wkLabel(D.wk)}】`);
+  L.push(`【未來仲介研究所-房仲實戰學院 週快報｜第${wkNo(D.wk)}週 ${wkLabel(D.wk)}】`);
   L.push(`${D.scope}：發案 ${a.cases} 件（${a.cases - b.cases >= 0 ? '+' : ''}${a.cases - b.cases}）、帶看 ${a.shows} 組（${a.shows - b.shows >= 0 ? '+' : ''}${a.shows - b.shows}）、買方 ${a.buyers} 組、熱客戶 ${a.hot} 位`);
   if (D.cos.length > 1) L.push('各梯：' + D.cos.map(({ c, a }) => `${c.name} 發案${a.cases}／帶看${a.shows}`).join('；'));
   if (D.groups.length) L.push('小組帶看排行：' + D.groups.map((g, i) => `${i + 1}.${g.l.groupName} ${g.a.shows}組`).join('、'));
@@ -2429,7 +2432,7 @@ ACT.copyMissing = () => {
 };
 function bdNode() {
   const B = UI.bd, { ss } = boardData(B), ppl = new Set(ss.map(s => s.uid)), tot = ss.reduce((t, s) => t + hrs(s), 0);
-  return stage(`<div class="ex" style="width:${B.view === 'slot' ? 1400 : 1180}px"><div class="xh"><div><h1>房仲實戰學院・${mLabel(B.m)}排班大總表</h1><p>${B.co ? esc(coName(B.co)) : '全部梯次'}・${B.view === 'slot' ? '依時段' : '依人員'}・${ppl.size} 人、共 ${nf(tot)} 小時</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${boardTable(B, true)}</div>`);
+  return stage(`<div class="ex" style="width:${B.view === 'slot' ? 1400 : 1180}px"><div class="xh"><div><h1>未來仲介研究所-房仲實戰學院・${mLabel(B.m)}排班大總表</h1><p>${B.co ? esc(coName(B.co)) : '全部梯次'}・${B.view === 'slot' ? '依時段' : '依人員'}・${ppl.size} 人、共 ${nf(tot)} 小時</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${boardTable(B, true)}</div>`);
 }
 ACT.bdPng = () => runExport(async () => toPNG(bdNode(), `排班總表_${UI.bd.m}${UI.bd.co ? '_' + coName(UI.bd.co) : ''}.png`, 1.5));
 ACT.bdPdf = () => runExport(async () => toPDF(bdNode(), `排班總表_${UI.bd.m}${UI.bd.co ? '_' + coName(UI.bd.co) : ''}.pdf`, 'l'));
@@ -2739,7 +2742,9 @@ function adPeople() {
   const row = u => {
     const ed = can(ME, 'editUser', u), dis = ed ? '' : ' disabled', st = isStu(u);
     const roles = ROLE_ORDER.filter(r => r !== 'dean' || can(ME, 'setDean'));
-    return `<tr><td class="hr-cell">${ed && u.id !== ME.id ? `<label class="hr-box"><input type="checkbox" data-chg="selUser" data-id="${esc(u.id)}"${UI.selU?.has(u.id) ? ' checked' : ''}><span></span></label>` : ''}</td><td class="nw"><b>${esc(u.id)}</b></td><td class="nw">${esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
+    return `<tr><td class="hr-cell">${ed && u.id !== ME.id ? `<label class="hr-box"><input type="checkbox" data-chg="selUser" data-id="${esc(u.id)}"${UI.selU?.has(u.id) ? ' checked' : ''}><span></span></label>` : ''}</td><td class="nw"><b>${esc(u.id)}</b></td><td class="nw">${ed
+       ? `<input class="nm" value="${esc(u.name)}" data-chg="uName" data-id="${esc(u.id)}" aria-label="${esc(u.id)} 的姓名" style="width:7em">`
+       : esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
      <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
      <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? esc(u.groupName) : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
      <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
@@ -2980,6 +2985,18 @@ ACT.mkCopy = () => {
   copyText('編號\t姓名\t登入用 email\t初始密碼\n' + rows.map(x => [x[0], x[1], x[3], x[5]].join('\t')).join('\n'));
 };
 
+/* 姓名可以直接改 —— Excel 匯入打錯字、或要改顯示名稱時不用動資料庫。
+   編號是身分識別不能改（改了等於換一個人），要換編號得移除重建。 */
+CHG.uName = el => {
+  const u = IX.u.get(el.dataset.id); if (!u) return;
+  const v = el.value.trim();
+  if (!v) { el.value = u.name; return toast('姓名不能空白'); }
+  if (v === u.name) return;
+  u.name = v; save();
+  if (ME && ME.id === u.id) render();   // 改到自己就順便更新右上角
+  toast('已更名為 ' + v);
+};
+
 /* ---- 批次選取與移除 ---- */
 CHG.selUser = el => { const id = el.dataset.id; UI.selU = UI.selU || new Set(); el.checked ? UI.selU.add(id) : UI.selU.delete(id); rerender(); };
 CHG.selAll = el => {
@@ -3058,7 +3075,7 @@ function adData() {
    <div class="card" style="border-color:var(--hot)"><b>清空示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把範例的學員、案件、貼文、排班、課程全部刪掉，留下一個乾淨的系統，再用 Excel 匯入真實名單。排班時段等設定會保留。<br><b class="t-hot">清空後會自動登出。</b></p><button class="btn danger" data-act="clearAll">清空示範資料</button></div></div>`;
 }
 ACT.resetDemo = async () => { if (await askConfirm('把所有資料還原成範例？這台瀏覽器裡的修改都會清掉。', '重設')) { const id = ME.id; resetDemo(); ME = IX.u.get(id) || IX.u.get('A001'); UI.rv = UI.rp = UI.bl = UI.bd = null; render(); toast('已重設示範資料'); } };
-ACT.exportJson = () => saveText(`房仲實戰學院_資料_${TODAY_S}.json`, JSON.stringify(DB, null, 1));
+ACT.exportJson = () => saveText(`未來仲介研究所-房仲實戰學院_資料_${TODAY_S}.json`, JSON.stringify(DB, null, 1));
 
 /* ========== 用 Excel 匯入名單 ========== */
 let XLSX_P = null;
@@ -3256,7 +3273,7 @@ ACT.impAcct = () => runExport(async () => {
   const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '帳號清單');
   await saveBlob(`學員帳號清單_${TODAY_S}.xlsx`, new Blob([X.write(wb, { bookType: 'xlsx', type: 'array' })]), 'file');
 }, '正在產生 Excel…');
-ACT.impCopy = () => copyText(`房仲實戰學院 學員系統帳號\n${UI.impDone.map(a => `${a[1]}（${a[3] || a[2]}${a[4] ? '・' + a[4] : ''}）編號 ${a[0]}，密碼 ${a[5]}`).join('\n')}\n登入後請到「我的資料」修改密碼。`);
+ACT.impCopy = () => copyText(`未來仲介研究所-房仲實戰學院 學員系統帳號\n${UI.impDone.map(a => `${a[1]}（${a[3] || a[2]}${a[4] ? '・' + a[4] : ''}）編號 ${a[0]}，密碼 ${a[5]}`).join('\n')}\n登入後請到「我的資料」修改密碼。`);
 ACT.impTpl = () => runExport(async () => {
   const X = await loadXLSX(), nxt = DB.cohorts.length + 1, cn = `第${CN_NUM[nxt] || nxt}梯`;
   const ws = X.utils.aoa_to_sheet([['編號', '姓名', '身分', '梯次', '小組', '手機', '密碼'], ['', '王小明', '組長', cn, '衝刺組', '0912-345-678', ''], ['', '陳美玲', '學員', cn, '衝刺組', '', ''], ['', '林志豪', '學員', cn, '衝刺組', '', ''], ['', '黃怡君', '組長', cn, '旭日組', '', ''], ['', '張家豪', '學員', cn, '旭日組', '', ''], ['', '李助教', '助教', '', '', '', '']]);
@@ -3585,8 +3602,8 @@ function showCopy(t) { modal('複製文字', `<p class="mute" style="margin-bott
 function dataUrlBlob(d) { const [h, b] = d.split(','); const bin = atob(b); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: (h.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream' }); }
 async function demoFile(f, c) {
   const html = f.kind === 'image'
-    ? `<div class="ex" style="width:1200px;padding:56px"><div class="xh"><div><h1>${esc(f.name.replace(/\.\w+$/, ''))}</h1><p>${c ? `第 ${c.no} 堂・${esc(c.title)}` : '房仲實戰學院・教材資料庫'}</p></div><p>示範檔案</p></div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:24px">${(f.name.includes('溫度') ? ['熱：要約第二次看、開始問價', '溫：有興趣、還在比較', '冷：暫不考慮、保持聯繫', '回訪：帶看後 24 小時內'] : ['約看：確認需求與預算', '帶看：動線與重點說明', '回訪：24 小時內追問', '斡旋：確認底價再出價']).map((t, i) => `<div style="border:3px solid #b3141b;border-radius:14px;padding:22px;min-height:180px"><b style="font:900 40px 'Noto Serif TC',serif;color:#b3141b">${i + 1}</b><p style="font-size:22px;margin-top:10px">${esc(t)}</p></div>`).join('')}</div></div>`
-    : `<div class="ex" style="width:794px;padding:56px"><div class="xh"><div><h1>${esc(c ? c.title : f.name.replace(/\.\w+$/, ''))}</h1><p>${c ? `房仲實戰學院・第 ${c.no} 堂講義・${mdw(c.date)}` : '房仲實戰學院・教材資料庫'}</p></div><p>示範檔案</p></div><p style="font-size:16px;line-height:1.8;margin-top:20px">這是原型用的示範講義。正式上線後，管理者在「課程教材」上傳的圖檔與 PDF 會原檔保存，學員點下去就能下載。</p><ul style="font-size:16px;line-height:2;margin-top:12px"><li>本堂重點一：課程大綱</li><li>本堂重點二：實戰演練</li><li>本堂重點三：課後作業與數據回報</li></ul></div>`;
+    ? `<div class="ex" style="width:1200px;padding:56px"><div class="xh"><div><h1>${esc(f.name.replace(/\.\w+$/, ''))}</h1><p>${c ? `第 ${c.no} 堂・${esc(c.title)}` : '未來仲介研究所-房仲實戰學院・教材資料庫'}</p></div><p>示範檔案</p></div><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:24px">${(f.name.includes('溫度') ? ['熱：要約第二次看、開始問價', '溫：有興趣、還在比較', '冷：暫不考慮、保持聯繫', '回訪：帶看後 24 小時內'] : ['約看：確認需求與預算', '帶看：動線與重點說明', '回訪：24 小時內追問', '斡旋：確認底價再出價']).map((t, i) => `<div style="border:3px solid #b3141b;border-radius:14px;padding:22px;min-height:180px"><b style="font:900 40px 'Noto Serif TC',serif;color:#b3141b">${i + 1}</b><p style="font-size:22px;margin-top:10px">${esc(t)}</p></div>`).join('')}</div></div>`
+    : `<div class="ex" style="width:794px;padding:56px"><div class="xh"><div><h1>${esc(c ? c.title : f.name.replace(/\.\w+$/, ''))}</h1><p>${c ? `未來仲介研究所-房仲實戰學院・第 ${c.no} 堂講義・${mdw(c.date)}` : '未來仲介研究所-房仲實戰學院・教材資料庫'}</p></div><p>示範檔案</p></div><p style="font-size:16px;line-height:1.8;margin-top:20px">這是原型用的示範講義。正式上線後，管理者在「課程教材」上傳的圖檔與 PDF 會原檔保存，學員點下去就能下載。</p><ul style="font-size:16px;line-height:2;margin-top:12px"><li>本堂重點一：課程大綱</li><li>本堂重點二：實戰演練</li><li>本堂重點三：課後作業與數據回報</li></ul></div>`;
   const node = stage(html);
   if (f.kind === 'image') { const cv = await capture(node, 1); return canvasBlob(cv); }
   if (!window.jspdf) throw new Error('nolib');

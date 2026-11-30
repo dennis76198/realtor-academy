@@ -49,7 +49,7 @@ CHG.rp = el => { UI.rp[el.dataset.k] = el.value; render(); };
 ACT.grpOpen = el => { UI.open['g' + el.dataset.id] = !UI.open['g' + el.dataset.id]; render(); };
 function repExportNode() {
   const R = { ...UI.rp, expAll: true }, S = scopeOf(R);
-  return stage(`<div class="ex" style="width:1180px"><div class="xh"><div><h1>房仲實戰學院・數據報表</h1><p>${esc(S.name)}・${wkLabel(R.wk)}（第 ${wkNo(R.wk)} 週）</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${reportBody(R, true)}</div>`);
+  return stage(`<div class="ex" style="width:1180px"><div class="xh"><div><h1>未來仲介研究所-房仲實戰學院・數據報表</h1><p>${esc(S.name)}・${wkLabel(R.wk)}（第 ${wkNo(R.wk)} 週）</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${reportBody(R, true)}</div>`);
 }
 ACT.repPng = () => runExport(async () => toPNG(repExportNode(), `數據報表_${scopeOf(UI.rp).name}_${UI.rp.wk}.png`));
 ACT.repPdf = () => runExport(async () => toPDF(repExportNode(), `數據報表_${scopeOf(UI.rp).name}_${UI.rp.wk}.pdf`, 'l'));
@@ -85,7 +85,7 @@ function newsHTML(B) {
   const gmax = Math.max(1, ...D.groups.map(g => g.a.shows));
   const tt = a.hot + a.warm + a.cold || 1;
   return `<div class="nws" id="nws">
-   <div class="nws-mast"><div><div class="nws-k">房仲實戰學院</div><div class="nws-t">週快報</div></div><div class="nws-wk"><b>第 ${wkNo(D.wk)} 週</b><br>${wkLabel(D.wk)}<br>${esc(D.scope)}・${D.n} 位學員</div></div>
+   <div class="nws-mast"><div><div class="nws-k">未來仲介研究所-房仲實戰學院</div><div class="nws-t">週快報</div></div><div class="nws-wk"><b>第 ${wkNo(D.wk)} 週</b><br>${wkLabel(D.wk)}<br>${esc(D.scope)}・${D.n} 位學員</div></div>
    <div class="nws-head">${esc(D.scope)}本週帶看 ${nf(a.shows)} 組，發案 ${nf(a.cases)} 件${b.shows ? `，帶看比上週 ${pct(a.shows, b.shows)}` : ''}</div>
    <div class="nws-kpi">${k.map(([l, v, p, u]) => `<div><span>${l}</span><b>${nf(v)}<small>${u}</small></b><em class="${v >= p ? 'up' : 'dn'}">${v === p ? '持平' : (v > p ? '+' : '−') + nf(Math.abs(v - p))} 比上週</em></div>`).join('')}</div>
    <div class="nws-cols"><div>
@@ -97,11 +97,11 @@ function newsHTML(B) {
      <h3>成交喜報</h3>${D.deals.length ? D.deals.slice(0, 4).map(l => `<div class="nws-deal"><b>賀</b><span>${esc(uName(l.uid))}・${esc(l.district)}${esc(l.type)}<br><small>${esc(l.title)}</small></span></div>`).join('') : '<p>本週還在醞釀中，下週見！</p>'}
    </div></div>
    ${D.note ? `<div class="nws-note"><b>院長叮嚀</b><p>${esc(D.note)}</p></div>` : ''}
-   <div class="nws-foot"><span>房仲實戰學院 學員系統</span><span>產出 ${fmtAt(new Date().toISOString())}</span></div></div>`;
+   <div class="nws-foot"><span>未來仲介研究所-房仲實戰學院 學員系統</span><span>產出 ${fmtAt(new Date().toISOString())}</span></div></div>`;
 }
 function dmHTML(B) {
   const D = bulData(B), a = D.a;
-  return `<div class="dm" id="dm"><div class="dm-top"><span class="dm-seal">實戰</span><div><b>房仲實戰學院</b><br>第 ${wkNo(D.wk)} 週戰報・${wkLabel(D.wk)}</div></div>
+  return `<div class="dm" id="dm"><div class="dm-top"><span class="dm-seal">實戰</span><div><b>未來仲介研究所-房仲實戰學院</b><br>第 ${wkNo(D.wk)} 週戰報・${wkLabel(D.wk)}</div></div>
    <div class="dm-big"><small>${esc(D.scope)}本週帶看</small><b>${nf(a.shows)}</b><span>組</span></div>
    <div class="dm-row"><div><b>${nf(a.cases)}</b><small>件發案</small></div><div><b>${nf(a.buyers)}</b><small>組買方</small></div><div><b>${nf(a.hot)}</b><small>位熱客戶</small></div></div>
    <div class="dm-stars">${D.stars.map(([t, s, key, u]) => `<div><small>${t}</small><b>${esc(s.u.name)}</b><span>${nf(s.a[key])} ${u.replace('熱客戶', '')}</span></div>`).join('')}</div>
@@ -109,7 +109,7 @@ function dmHTML(B) {
 }
 function bulText(B) {
   const D = bulData(B), a = D.a, b = D.b, L = [];
-  L.push(`【房仲實戰學院 週快報｜第${wkNo(D.wk)}週 ${wkLabel(D.wk)}】`);
+  L.push(`【未來仲介研究所-房仲實戰學院 週快報｜第${wkNo(D.wk)}週 ${wkLabel(D.wk)}】`);
   L.push(`${D.scope}：發案 ${a.cases} 件（${a.cases - b.cases >= 0 ? '+' : ''}${a.cases - b.cases}）、帶看 ${a.shows} 組（${a.shows - b.shows >= 0 ? '+' : ''}${a.shows - b.shows}）、買方 ${a.buyers} 組、熱客戶 ${a.hot} 位`);
   if (D.cos.length > 1) L.push('各梯：' + D.cos.map(({ c, a }) => `${c.name} 發案${a.cases}／帶看${a.shows}`).join('；'));
   if (D.groups.length) L.push('小組帶看排行：' + D.groups.map((g, i) => `${i + 1}.${g.l.groupName} ${g.a.shows}組`).join('、'));

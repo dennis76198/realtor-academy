@@ -180,7 +180,7 @@ ACT.copyMissing = () => {
 };
 function bdNode() {
   const B = UI.bd, { ss } = boardData(B), ppl = new Set(ss.map(s => s.uid)), tot = ss.reduce((t, s) => t + hrs(s), 0);
-  return stage(`<div class="ex" style="width:${B.view === 'slot' ? 1400 : 1180}px"><div class="xh"><div><h1>房仲實戰學院・${mLabel(B.m)}排班大總表</h1><p>${B.co ? esc(coName(B.co)) : '全部梯次'}・${B.view === 'slot' ? '依時段' : '依人員'}・${ppl.size} 人、共 ${nf(tot)} 小時</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${boardTable(B, true)}</div>`);
+  return stage(`<div class="ex" style="width:${B.view === 'slot' ? 1400 : 1180}px"><div class="xh"><div><h1>未來仲介研究所-房仲實戰學院・${mLabel(B.m)}排班大總表</h1><p>${B.co ? esc(coName(B.co)) : '全部梯次'}・${B.view === 'slot' ? '依時段' : '依人員'}・${ppl.size} 人、共 ${nf(tot)} 小時</p></div><p>產出時間 ${fmtAt(new Date().toISOString())}</p></div>${boardTable(B, true)}</div>`);
 }
 ACT.bdPng = () => runExport(async () => toPNG(bdNode(), `排班總表_${UI.bd.m}${UI.bd.co ? '_' + coName(UI.bd.co) : ''}.png`, 1.5));
 ACT.bdPdf = () => runExport(async () => toPDF(bdNode(), `排班總表_${UI.bd.m}${UI.bd.co ? '_' + coName(UI.bd.co) : ''}.pdf`, 'l'));

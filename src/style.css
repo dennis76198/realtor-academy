@@ -493,3 +493,6 @@ a.lname{color:var(--slate)}
 .syncerr{margin-top:6px;padding:6px 8px;border:1px solid var(--hot);border-radius:6px;background:var(--redbg);color:var(--hot);font-size:11px;line-height:1.45;word-break:break-word}
 .chip.ghost{opacity:.75;border-style:dashed}
 .chip.ghost:hover{opacity:1;border-style:solid}
+.tbl input.nm{background:transparent;border:1px solid transparent;border-radius:6px;padding:3px 6px;font:inherit;color:inherit}
+.tbl input.nm:hover{border-color:var(--line)}
+.tbl input.nm:focus{border-color:var(--red);background:var(--bg);outline:none}
