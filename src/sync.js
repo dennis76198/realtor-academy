@@ -122,6 +122,7 @@ SYNC.pull = async function () {
       id: x.id, title: x.title, date: x.date, dateEnd: x.date_end || '',
       start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5),
       place: x.place || '', note: x.note || '', cap: x.cap || 0,
+      examDate: x.exam_date || '', examStart: (x.exam_start || '').slice(0, 5), examEnd: (x.exam_end || '').slice(0, 5),
       cohorts: x.cohorts || [], signups: byS.get(x.id) || []
     }));
 
@@ -316,6 +317,7 @@ SYNC.push = async function () {
       id: x.id, title: x.title, date: x.date, date_end: x.dateEnd || null,
       start_time: x.start, end_time: x.end,
       place: x.place || null, note: x.note || null, cap: x.cap || 0,
+      exam_date: x.examDate || null, exam_start: x.examStart || null, exam_end: x.examEnd || null,
       cohorts: x.cohorts || []
     }));
     if (licRows.length) { const r = await c.from('lic_sessions').upsert(licRows); if (r.error) throw new Error('課程場次：' + r.error.message); }

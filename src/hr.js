@@ -116,6 +116,10 @@ const licSorted = () => DB.lic.slice().sort((a, b) => (a.date + a.start).localeC
 const licDays = s => (s.dateEnd && s.dateEnd !== s.date) ? `${mdw(s.date)} – ${mdw(s.dateEnd)}` : mdw(s.date);
 const licDaysShort = s => (s.dateEnd && s.dateEnd !== s.date) ? `${md(s.date)}–${md(s.dateEnd)}` : md(s.date);
 const licFull = s => s.cap > 0 && (s.signups || []).length >= s.cap;
+/* 考試是另外一天，常常跟上課隔一兩週。沒排到之前三個欄位都可以留空。 */
+const licExam = s => s.examDate
+  ? mdw(s.examDate) + (s.examStart ? `　${s.examStart}${s.examEnd ? '–' + s.examEnd : ''}` : '')
+  : '';
 /* 空陣列 = 全梯都能報。限定之後其他梯看得到但報不了，避免報錯場次。 */
 const licOpenTo = (s, u) => !s.cohorts || !s.cohorts.length || s.cohorts.includes(u.cohort);
 const licCoLabel = s => (!s.cohorts || !s.cohorts.length) ? '全梯皆可報名' : s.cohorts.map(coName).join('、');
@@ -129,7 +133,7 @@ function adLic() {
     const n = (s.signups || []).length;
     return `<tr>
       <td class="nw"><b>${esc(s.title)}</b>${s.place ? `<small class="mute"><br>${esc(s.place)}</small>` : ''}<small class="mute"><br>${esc(licCoLabel(s))}</small></td>
-      <td class="nw">${licDays(s)}<small class="mute"><br>每日 ${esc(s.start)}–${esc(s.end)}</small></td>
+      <td class="nw">${licDays(s)}<small class="mute"><br>每日 ${esc(s.start)}–${esc(s.end)}</small>${licExam(s) ? `<small class="t-hot"><br>考試 ${esc(licExam(s))}</small>` : '<small class="mute"><br>考試未定</small>'}</td>
       <td class="num ${licFull(s) ? 't-hot' : ''}">${n}${s.cap > 0 ? ` / ${s.cap}` : ''}</td>
       <td style="font-size:14px">${n ? (s.signups).map(id => esc(uName(id))).join('、') : '<span class="mute">還沒有人報名</span>'}</td>
       <td class="nw"><button class="btn sm ghost" data-act="licEdit" data-id="${s.id}">編輯</button><button class="btn sm ghost danger" data-act="licDel" data-id="${s.id}">刪除</button></td>
@@ -156,6 +160,12 @@ function licForm(s) {
       <label class="f full">名額<input type="number" name="cap" min="0" step="1" value="${esc(String(s?.cap ?? 0))}" placeholder="0 = 不限名額"></label>
     </div>
     <p class="mute" style="font-size:13px;margin:-4px 0 0">只有一天就把「日期（迄）」留空。時間是每一天的上課時段。</p>
+    <div class="grid2">
+      <label class="f full">考試日期<input type="date" name="examDate" value="${esc(s?.examDate || '')}"></label>
+      <label class="f">考試開始<input type="time" name="examStart" value="${esc(s?.examStart || '')}"></label>
+      <label class="f">考試結束<input type="time" name="examEnd" value="${esc(s?.examEnd || '')}"></label>
+    </div>
+    <p class="mute" style="font-size:13px;margin:-4px 0 0">考試通常是上完課之後另外一天。還沒排到就整個留空，學員那邊會顯示「考試日期未定」。</p>
     <div class="f"><label>開放報名的梯次</label>
       <div class="row" style="gap:12px;flex-wrap:wrap;margin-top:4px">${DB.cohorts.slice().reverse().map(co =>
         `<label class="opt" style="display:inline-flex;align-items:center;gap:5px;font-size:14px"><input type="checkbox" name="co-${esc(co.id)}"${(s?.cohorts || []).includes(co.id) ? ' checked' : ''}> ${esc(co.name)}</label>`).join('') || '<span class="mute">還沒有梯次</span>'}</div>
@@ -170,12 +180,15 @@ FORMS.lic = f => {
   const d = {
     title: f.title.value.trim(), date: f.date.value, dateEnd: f.dateEnd.value || '',
     start: f.start.value, end: f.end.value,
+    examDate: f.examDate.value || '', examStart: f.examStart.value || '', examEnd: f.examEnd.value || '',
     place: f.place.value.trim(), note: f.note.value.trim(), cap: Math.max(0, Number(f.cap.value) || 0),
     cohorts: DB.cohorts.filter(co => f['co-' + co.id]?.checked).map(co => co.id)
   };
   if (d.dateEnd && d.dateEnd < d.date) return toast('結束日期不能早於開始日期');
   if (d.dateEnd === d.date) d.dateEnd = '';        // 同一天就當單日存
   if (d.end <= d.start) return toast('每日的結束時間要晚於開始時間');
+  if (!d.examDate) { d.examStart = d.examEnd = ''; }   // 沒有日期就不留孤單的時間
+  if (d.examEnd && d.examStart && d.examEnd <= d.examStart) return toast('考試的結束時間要晚於開始時間');
   const cur = f.id.value && DB.lic.find(x => x.id === f.id.value);
   if (cur) {
     // 縮名額時不會把已報名的人踢掉，只是擋住後面的人
@@ -192,7 +205,7 @@ ACT.licDel = async el => {
   save(); render(); toast('已刪除');
 };
 ACT.licCopyAll = () => {
-  const t = licSorted().map(s => `【${s.title}】${licDays(s)} 每日 ${s.start}–${s.end}${s.place ? '｜' + s.place : ''}\n報名 ${(s.signups || []).length}${s.cap > 0 ? '/' + s.cap : ''} 人：${(s.signups || []).map(uName).join('、') || '（無）'}`).join('\n\n');
+  const t = licSorted().map(s => `【${s.title}】${licDays(s)} 每日 ${s.start}–${s.end}${s.place ? '｜' + s.place : ''}${licExam(s) ? '\n考試 ' + licExam(s) : ''}\n報名 ${(s.signups || []).length}${s.cap > 0 ? '/' + s.cap : ''} 人：${(s.signups || []).map(uName).join('、') || '（無）'}`).join('\n\n');
   copyText('營業員課程報名總表\n\n' + t);
 };
 
@@ -205,7 +218,7 @@ function vLic() {
   if (!stu) return `<p class="mute" style="font-size:14px;margin-bottom:12px">以下是學員看到的報名狀況。要新增或修改場次請到「後台管理 → 營業員課程」。</p>
    <div class="grid2" style="align-items:start">${ss.map(s => `<section class="card">
       <b style="font-size:16px">${esc(s.title)}</b>
-      <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}</div>
+      <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}<br>考試 ${licExam(s) ? esc(licExam(s)) : '日期未定'}</div>
       <div style="font-size:14px;margin-top:10px">已報名 <b>${(s.signups || []).length}</b>${s.cap > 0 ? ` / ${s.cap}` : ' 人'}${(s.signups || []).length ? '：' + s.signups.map(id => esc(uName(id))).join('、') : ''}</div>
     </section>`).join('')}</div>`;
 
@@ -221,6 +234,7 @@ function vLic() {
       <div class="row" style="justify-content:space-between;align-items:start">
         <div><b style="font-size:16px">${esc(s.title)}</b>
           <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}<br>${esc(licCoLabel(s))}</div>
+          <div style="font-size:14px;margin-top:6px">考試 ${licExam(s) ? `<b>${esc(licExam(s))}</b>` : '<span class="mute">日期未定</span>'}</div>
           ${s.note ? `<div style="font-size:14px;margin-top:6px">${esc(s.note)}</div>` : ''}</div>
         ${on ? '<span class="tag ok">已報名</span>' : !okCo ? '<span class="tag">非本梯場次</span>' : full ? '<span class="tag">額滿</span>' : ''}
       </div>
