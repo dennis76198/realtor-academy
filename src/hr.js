@@ -112,9 +112,19 @@ ACT.hrCopy = el => {
 
 /* ---------- 營業員課程報名 ---------- */
 const licSorted = () => DB.lic.slice().sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-/* 課程常常連著好幾天，日期要能寫成區間。dateEnd 空白或跟起日相同就當單日。 */
-const licDays = s => (s.dateEnd && s.dateEnd !== s.date) ? `${mdw(s.date)} – ${mdw(s.dateEnd)}` : mdw(s.date);
-const licDaysShort = s => (s.dateEnd && s.dateEnd !== s.date) ? `${md(s.date)}–${md(s.dateEnd)}` : md(s.date);
+/* 上課日期是一組日子，不一定連著（例如 12/15、12/17、12/20）。
+   dates 是正式的來源；舊資料只有 date / dateEnd，就把中間那幾天補出來。 */
+function licDates(s) {
+  if (s.dates && s.dates.length) return s.dates.slice().sort();
+  if (!s.date) return [];
+  const out = [s.date];
+  if (s.dateEnd && s.dateEnd > s.date) {
+    for (let d = addDays(parseYmd(s.date), 1); ymd(d) <= s.dateEnd; d = addDays(d, 1)) out.push(ymd(d));
+  }
+  return out;
+}
+const licDays = s => { const a = licDates(s); return a.length > 1 ? `${a.map(mdw).join('、')}（共 ${a.length} 天）` : (a[0] ? mdw(a[0]) : '—'); };
+const licDaysShort = s => { const a = licDates(s); return a.length > 1 ? `${md(a[0])} 等 ${a.length} 天` : (a[0] ? md(a[0]) : '—'); };
 const licFull = s => s.cap > 0 && (s.signups || []).length >= s.cap;
 /* 考試是另外一天，常常跟上課隔一兩週。沒排到之前三個欄位都可以留空。 */
 const licExam = s => s.examDate
@@ -126,6 +136,36 @@ const licCoLabel = s => (!s.cohorts || !s.cohorts.length) ? '全梯皆可報名'
 /* 這個人報了哪一場（人事檢核表要用） */
 const licOf = uid => DB.lic.find(s => (s.signups || []).includes(uid)) || null;
 
+/* 上課日期用月曆勾。點日期只換這一塊的 innerHTML，不整頁重繪 ——
+   不然表單其他欄位打到一半會被清掉。 */
+function licCalHTML() {
+  const [y, m] = UI.licMon.split('-').map(Number);
+  const lead = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+  const sel = new Set(UI.licSel);
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<span></span>';
+  for (let d = 1; d <= days; d++) {
+    const k = `${y}-${pad(m)}-${pad(d)}`;
+    cells += `<button type="button" class="cal-d${sel.has(k) ? ' on' : ''}${k === TODAY_S ? ' today' : ''}" data-act="licDay" data-d="${k}" aria-pressed="${sel.has(k)}">${d}</button>`;
+  }
+  const list = UI.licSel.slice().sort();
+  return `<div class="cal-h">
+      <button type="button" class="btn sm ghost" data-act="licMon" data-v="-1" aria-label="上個月">‹</button>
+      <b>${mLabel(UI.licMon)}</b>
+      <button type="button" class="btn sm ghost" data-act="licMon" data-v="1" aria-label="下個月">›</button>
+      ${list.length ? `<button type="button" class="btn sm ghost" data-act="licClr" style="margin-left:auto">清掉這 ${list.length} 天</button>` : ''}
+    </div>
+    <div class="cal-w">${WD.map(w => `<span>${w}</span>`).join('')}</div>
+    <div class="cal-g">${cells}</div>
+    <p class="mute" style="font-size:13px;margin:8px 0 0">${list.length
+      ? `已選 <b>${list.length}</b> 天：${list.map(mdw).join('、')}`
+      : '點日期選上課日。可以跳著選，也可以換月份。'}</p>`;
+}
+const licCalDraw = () => { const el = document.getElementById('licCal'); if (el) el.innerHTML = licCalHTML(); };
+ACT.licDay = el => { const d = el.dataset.d, i = UI.licSel.indexOf(d); i >= 0 ? UI.licSel.splice(i, 1) : UI.licSel.push(d); licCalDraw(); };
+ACT.licMon = el => { const [y, m] = UI.licMon.split('-').map(Number); UI.licMon = monthKey(new Date(y, m - 1 + Number(el.dataset.v), 1)); licCalDraw(); };
+ACT.licClr = () => { UI.licSel = []; licCalDraw(); };
+
 /* 後台 → 營業員課程（秘書開場次、看報名名單） */
 function adLic() {
   const ss = licSorted();
@@ -133,7 +173,7 @@ function adLic() {
     const n = (s.signups || []).length;
     return `<tr>
       <td class="nw"><b>${esc(s.title)}</b>${s.place ? `<small class="mute"><br>${esc(s.place)}</small>` : ''}<small class="mute"><br>${esc(licCoLabel(s))}</small></td>
-      <td class="nw">${licDays(s)}<small class="mute"><br>每日 ${esc(s.start)}–${esc(s.end)}</small>${licExam(s) ? `<small class="t-hot"><br>考試 ${esc(licExam(s))}</small>` : '<small class="mute"><br>考試未定</small>'}</td>
+      <td style="min-width:13em">${licDays(s)}<small class="mute"><br>每日 ${esc(s.start)}–${esc(s.end)}</small>${licExam(s) ? `<small class="t-hot"><br>考試 ${esc(licExam(s))}</small>` : '<small class="mute"><br>考試未定</small>'}</td>
       <td class="num ${licFull(s) ? 't-hot' : ''}">${n}${s.cap > 0 ? ` / ${s.cap}` : ''}</td>
       <td style="font-size:14px">${n ? (s.signups).map(id => esc(uName(id))).join('、') : '<span class="mute">還沒有人報名</span>'}</td>
       <td class="nw"><button class="btn sm ghost" data-act="licEdit" data-id="${s.id}">編輯</button><button class="btn sm ghost danger" data-act="licDel" data-id="${s.id}">刪除</button></td>
@@ -152,14 +192,13 @@ function licForm(s) {
   return `<form data-form="lic" style="display:grid;gap:12px">
     <input type="hidden" name="id" value="${esc(s?.id || '')}">
     <label class="f">場次名稱<input name="title" id="licT" required value="${esc(s?.title || '營業員證照課')}" placeholder="例如：營業員證照課（第一場）"></label>
+    <div class="f"><label>上課日期</label><div id="licCal" class="cal">${licCalHTML()}</div></div>
     <div class="grid2">
-      <label class="f">日期（起）<input type="date" name="date" required value="${esc(s?.date || TODAY_S)}"></label>
-      <label class="f">日期（迄）<input type="date" name="dateEnd" value="${esc(s?.dateEnd || '')}"></label>
       <label class="f">每日開始<input type="time" name="start" required value="${esc(s?.start || '09:00')}"></label>
       <label class="f">每日結束<input type="time" name="end" required value="${esc(s?.end || '17:00')}"></label>
       <label class="f full">名額<input type="number" name="cap" min="0" step="1" value="${esc(String(s?.cap ?? 0))}" placeholder="0 = 不限名額"></label>
     </div>
-    <p class="mute" style="font-size:13px;margin:-4px 0 0">只有一天就把「日期（迄）」留空。時間是每一天的上課時段。</p>
+    <p class="mute" style="font-size:13px;margin:-4px 0 0">時間是每一天共通的上課時段。</p>
     <div class="grid2">
       <label class="f full">考試日期<input type="date" name="examDate" value="${esc(s?.examDate || '')}"></label>
       <label class="f">考試開始<input type="time" name="examStart" value="${esc(s?.examStart || '')}"></label>
@@ -174,18 +213,23 @@ function licForm(s) {
     <label class="f">備註<input name="note" value="${esc(s?.note || '')}" placeholder="要帶什麼、費用、報到時間…"></label>
     <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">儲存</button></div></form>`;
 }
-ACT.licAdd = () => modal('新增營業員課程場次', licForm(null));
-ACT.licEdit = el => modal('編輯場次', licForm(DB.lic.find(x => x.id === el.dataset.id)));
+ACT.licAdd = () => { UI.licSel = []; UI.licMon = CUR_MONTH; modal('新增營業員課程場次', licForm(null)); };
+ACT.licEdit = el => {
+  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
+  UI.licSel = licDates(s);
+  UI.licMon = monthKey(parseYmd(UI.licSel[0] || TODAY_S));
+  modal('編輯場次', licForm(s));
+};
 FORMS.lic = f => {
+  const dates = UI.licSel.slice().sort();
+  if (!dates.length) return toast('至少要選一天上課日期');
   const d = {
-    title: f.title.value.trim(), date: f.date.value, dateEnd: f.dateEnd.value || '',
+    title: f.title.value.trim(), dates, date: dates[0], dateEnd: dates[dates.length - 1],
     start: f.start.value, end: f.end.value,
     examDate: f.examDate.value || '', examStart: f.examStart.value || '', examEnd: f.examEnd.value || '',
     place: f.place.value.trim(), note: f.note.value.trim(), cap: Math.max(0, Number(f.cap.value) || 0),
     cohorts: DB.cohorts.filter(co => f['co-' + co.id]?.checked).map(co => co.id)
   };
-  if (d.dateEnd && d.dateEnd < d.date) return toast('結束日期不能早於開始日期');
-  if (d.dateEnd === d.date) d.dateEnd = '';        // 同一天就當單日存
   if (d.end <= d.start) return toast('每日的結束時間要晚於開始時間');
   if (!d.examDate) { d.examStart = d.examEnd = ''; }   // 沒有日期就不留孤單的時間
   if (d.examEnd && d.examStart && d.examEnd <= d.examStart) return toast('考試的結束時間要晚於開始時間');
