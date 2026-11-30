@@ -9,6 +9,10 @@ V.admin = () => {
 ACT.adTab = el => { UI.adTab = el.dataset.v; render(); };
 /* 只存在本機、還沒有 Supabase 登入帳號的人 */
 const noAccount = () => DB.users.filter(u => !u._uuid);
+/* 梯次已經被刪掉、但人還留著的學員。
+   下拉選單挑不到對應的值時，瀏覽器會自己顯示第一個選項 —— 畫面上看起來
+   就是「全部都在第一梯」，其實是這一梯根本不存在了。 */
+const orphan = u => isStu(u) && !!u.cohort && !IX.c.get(u.cohort);
 
 function adPeople() {
   const F = UI.adF || (UI.adF = { co: '', role: '', q: '' });
@@ -25,7 +29,7 @@ function adPeople() {
     </div></section>` : '';
   let us = DB.users.slice();
   if (F.role) us = us.filter(u => F.role === 'leader' ? isStu(u) && u.isLeader : u.role === F.role);
-  if (F.co) us = us.filter(u => u.cohort === F.co);
+  if (F.co === '__none__') us = us.filter(orphan); else if (F.co) us = us.filter(u => u.cohort === F.co);
   if (F.q.trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
   us.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (a.cohort || '').localeCompare(b.cohort || '') || a.id.localeCompare(b.id));
   UI.selU = UI.selU || new Set();
@@ -45,12 +49,12 @@ function adPeople() {
        : esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
      <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
      <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? esc(u.groupName) : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
-     <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
+     <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${orphan(u) ? opt(u.cohort, '⚠ 梯次已不存在', u.cohort) : ''}${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
      <td>${st && !u.isLeader ? `<select aria-label="${esc(u.name)} 的小組" data-chg="uGrp" data-id="${esc(u.id)}"${dis}>${opt('', '未分組', u.leaderId)}${leadersOf(u.cohort).map(l => opt(l.id, `${l.groupName}（${l.name}）`, u.leaderId)).join('')}</select>` : st ? '<span class="mute">組長本人</span>' : '<span class="mute">—</span>'}</td>
      <td class="nw">${ed ? `<button class="btn sm ghost" data-act="resetPw" data-id="${esc(u.id)}">重設密碼</button>${u.id !== ME.id ? `<button class="btn sm ghost danger" data-act="delUser" data-id="${esc(u.id)}">移除</button>` : ''}` : ''}</td></tr>`;
   };
   return pendBox + `<div class="imp-card" data-xdrop="roster"><span class="lic link">${ico('up')}</span><div style="flex:1 1 260px"><b>用 Excel 匯入名單</b><p>把 Excel（.xlsx、.xls）或 CSV 拖到這裡，系統會自動建好帳號、梯次和小組，匯入前會先讓你確認。</p></div><label class="btn pri" style="cursor:pointer">${ico('up')}選擇 Excel 檔<input type="file" class="sr" accept=".xlsx,.xls,.csv" data-chg="impFile"></label><button class="btn" data-act="impTpl">${ico('down')}下載範本</button></div>
-   <div class="row" style="margin-bottom:12px"><select id="adCo" data-chg="adF" data-k="co" aria-label="梯次">${opt('', '全部梯次', F.co)}${DB.cohorts.map(c => opt(c.id, c.name, F.co)).join('')}</select>
+   <div class="row" style="margin-bottom:12px"><select id="adCo" data-chg="adF" data-k="co" aria-label="梯次">${opt('', '全部梯次', F.co)}${DB.cohorts.map(c => opt(c.id, c.name, F.co)).join('')}${DB.users.some(orphan) ? opt('__none__', `⚠ 梯次已不存在（${DB.users.filter(orphan).length} 人）`, F.co) : ''}</select>
     <select id="adRole" data-chg="adF" data-k="role" aria-label="身分">${opt('', '全部身分', F.role)}${ROLE_ORDER.map(r => opt(r, ROLES[r].n, F.role)).join('')}${opt('leader', '組長', F.role)}</select>
     <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
    <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
@@ -314,7 +318,7 @@ CHG.selAll = el => {
   const F = UI.adF || {};
   let us = DB.users.slice();
   if (F.role === 'leader') us = us.filter(u => u.isLeader); else if (F.role) us = us.filter(u => u.role === F.role);
-  if (F.co) us = us.filter(u => u.cohort === F.co);
+  if (F.co === '__none__') us = us.filter(orphan); else if (F.co) us = us.filter(u => u.cohort === F.co);
   if ((F.q || '').trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
   us.filter(u => can(ME, 'editUser', u) && u.id !== ME.id).forEach(u => el.checked ? UI.selU.add(u.id) : UI.selU.delete(u.id));
   render();
