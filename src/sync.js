@@ -219,37 +219,56 @@ SYNC.push = async function () {
 
   this._busy = true; this.mark('pushing');
   try {
+    /* 先看自己是誰。管理用的表（梯次、小組、課程、教材、出席、課程場次）
+       在資料庫端只開放給院長與秘書 —— 學員照推會被 RLS 擋下來，而且是
+       整次同步一起失敗，連他自己的案件都存不上去。所以這裡照身分分流，
+       該由別人寫的表就不要碰。 */
+    const myRole = (ME && ME.role) || 'student';
+    const amAdmin = myRole === 'dean' || myRole === 'secretary';
+    const amStaff = amAdmin || myRole === 'ta';
+    const myUid = (ME && ME._uuid) || null;
+
     /* 梯次 */
-    const coRows = now.cohorts.map(x => ({ id: x.id, name: x.name, start_date: x.start, end_date: x.end || null }));
-    if (coRows.length) { const r = await c.from('cohorts').upsert(coRows); if (r.error) throw new Error('梯次：' + r.error.message); }
-    const coGone = prev.cohorts.filter(a => !now.cohorts.some(b => b.id === a.id)).map(a => a.id);
-    if (coGone.length) { const r = await c.from('cohorts').delete().in('id', coGone); if (r.error) throw new Error('刪梯次：' + r.error.message); }
-
-    /* 小組：由組長與 groupPlan 推導出應該存在哪些組 */
-    const want = [];
-    now.users.filter(u => u.isLeader && u.groupName && u.cohort)
-      .forEach(u => want.push({ cohort_id: u.cohort, name: u.groupName, leader: N2U.get(u.id) || null }));
-    Object.entries(now.groupPlan || {}).forEach(([co, names]) =>
-      (names || []).forEach(n => { if (!want.some(w => w.cohort_id === co && w.name === n)) want.push({ cohort_id: co, name: n, leader: null }); }));
-
-    const cur = await c.from('groups').select('id, cohort_id, name, leader_id');
-    if (cur.error) throw new Error('讀小組：' + cur.error.message);
-    const key = g => g.cohort_id + '\u0000' + g.name;
-    const curMap = new Map(cur.data.map(g => [key(g), g]));
-    const wantMap = new Map(want.map(w => [key(w), w]));
-
-    const ins = want.filter(w => !curMap.has(key(w))).map(w => ({ cohort_id: w.cohort_id, name: w.name, leader_id: w.leader }));
-    if (ins.length) { const r = await c.from('groups').insert(ins); if (r.error) throw new Error('新增小組：' + r.error.message); }
-    for (const [k, g] of curMap) {
-      const w = wantMap.get(k);
-      if (!w) { const r = await c.from('groups').delete().eq('id', g.id); if (r.error) throw new Error('刪小組：' + r.error.message); }
-      else if ((g.leader_id || null) !== (w.leader || null)) { const r = await c.from('groups').update({ leader_id: w.leader }).eq('id', g.id); if (r.error) throw new Error('改組長：' + r.error.message); }
+    if (amAdmin) {
+      const coPrev = new Map(prev.cohorts.map(x => [x.id, JSON.stringify(x)]));
+      const coRows = now.cohorts.filter(x => coPrev.get(x.id) !== JSON.stringify(x))
+        .map(x => ({ id: x.id, name: x.name, start_date: x.start, end_date: x.end || null }));
+      if (coRows.length) { const r = await c.from('cohorts').upsert(coRows); if (r.error) throw new Error('梯次：' + r.error.message); }
+      const coGone = prev.cohorts.filter(a => !now.cohorts.some(b => b.id === a.id)).map(a => a.id);
+      if (coGone.length) { const r = await c.from('cohorts').delete().in('id', coGone); if (r.error) throw new Error('刪梯次：' + r.error.message); }
     }
 
-    /* 重讀一次小組，拿到新增那幾組的 id，才能寫 profiles.group_id */
-    const after = await c.from('groups').select('id, cohort_id, name, leader_id');
-    if (after.error) throw new Error('重讀小組：' + after.error.message);
-    const gid = new Map(after.data.map(g => [key(g), g.id]));
+    /* 小組。讀是全院都能讀，改只有院長與秘書 —— 學員要組別的 id 來填
+       自己的 group_id，所以 select 不分身分都要跑。 */
+    const key = g => g.cohort_id + '\u0000' + g.name;
+    const cur = await c.from('groups').select('id, cohort_id, name, leader_id');
+    if (cur.error) throw new Error('讀小組：' + cur.error.message);
+    let groupRows = cur.data;
+
+    if (amAdmin) {
+      const want = [];
+      now.users.filter(u => u.isLeader && u.groupName && u.cohort)
+        .forEach(u => want.push({ cohort_id: u.cohort, name: u.groupName, leader: N2U.get(u.id) || null }));
+      Object.entries(now.groupPlan || {}).forEach(([co, names]) =>
+        (names || []).forEach(n => { if (!want.some(w => w.cohort_id === co && w.name === n)) want.push({ cohort_id: co, name: n, leader: null }); }));
+
+      const curMap = new Map(cur.data.map(g => [key(g), g]));
+      const wantMap = new Map(want.map(w => [key(w), w]));
+
+      const ins = want.filter(w => !curMap.has(key(w))).map(w => ({ cohort_id: w.cohort_id, name: w.name, leader_id: w.leader }));
+      if (ins.length) { const r = await c.from('groups').insert(ins); if (r.error) throw new Error('新增小組：' + r.error.message); }
+      for (const [k, g] of curMap) {
+        const w = wantMap.get(k);
+        if (!w) { const r = await c.from('groups').delete().eq('id', g.id); if (r.error) throw new Error('刪小組：' + r.error.message); }
+        else if ((g.leader_id || null) !== (w.leader || null)) { const r = await c.from('groups').update({ leader_id: w.leader }).eq('id', g.id); if (r.error) throw new Error('改組長：' + r.error.message); }
+      }
+
+      /* 重讀一次，拿到新增那幾組的 id，才能寫 profiles.group_id */
+      const after = await c.from('groups').select('id, cohort_id, name, leader_id');
+      if (after.error) throw new Error('重讀小組：' + after.error.message);
+      groupRows = after.data;
+    }
+    const gid = new Map(groupRows.map(g => [key(g), g.id]));
     const leaderGroupName = new Map(now.users.filter(u => u.isLeader && u.groupName).map(u => [u.id, u.groupName]));
 
     /* 人員：只送有變的列。沒有 _uuid 的是本機新增但還沒建 auth 帳號的人，
@@ -259,6 +278,8 @@ SYNC.push = async function () {
     for (const u of now.users) {
       if (!u._uuid) continue;
       if (prevById.get(u.id) === JSON.stringify(u)) continue;
+      // 不是管理者就只准動自己那一列（學員會改的只有「選擇組長」）
+      if (!amAdmin && u._uuid !== myUid) continue;
       const gname = u.isLeader ? u.groupName : (u.leaderId ? leaderGroupName.get(u.leaderId) : null);
       upd.push({
         id: u._uuid, student_no: u.id, name: u.name, role: u.role,
@@ -267,7 +288,15 @@ SYNC.push = async function () {
         is_leader: !!u.isLeader, hr: u.hr || {}, status: 'active',
       });
     }
-    if (upd.length) { const r = await c.from('profiles').upsert(upd); if (r.error) throw new Error('人員：' + r.error.message); }
+    if (upd.length) {
+      if (amAdmin) { const r = await c.from('profiles').upsert(upd); if (r.error) throw new Error('人員：' + r.error.message); }
+      else {
+        // upsert 會帶上 role、status 這些學員改不得的欄位，改用 update 只送會變的那兩個
+        const m = upd[0];
+        const r = await c.from('profiles').update({ name: m.name, group_id: m.group_id }).eq('id', m.id);
+        if (r.error) throw new Error('我的資料：' + r.error.message);
+      }
+    }
 
     /* 刪除 profiles 只認「使用者明確按了移除」這件事。
        ⚠️ 原本是拿快照比對推斷誰不見了就刪 —— 那太危險：本機資料只要
@@ -281,8 +310,9 @@ SYNC.push = async function () {
       SYNC.toDelete.clear();
     }
 
-    /* 營業員課程 */
-    const licRows = now.lic.map(x => ({
+    /* 營業員課程。場次是秘書開的，學員只負責報名那一段。 */
+    if (amAdmin) {
+    const licRows = now.lic.filter(x => JSON.stringify(x) !== JSON.stringify(prev.lic.find(y => y.id === x.id) || null)).map(x => ({
       id: x.id, title: x.title, date: x.date, date_end: x.dateEnd || null,
       start_time: x.start, end_time: x.end,
       place: x.place || null, note: x.note || null, cap: x.cap || 0,
@@ -291,6 +321,7 @@ SYNC.push = async function () {
     if (licRows.length) { const r = await c.from('lic_sessions').upsert(licRows); if (r.error) throw new Error('課程場次：' + r.error.message); }
     const licGone = prev.lic.filter(a => !now.lic.some(b => b.id === a.id)).map(a => a.id);
     if (licGone.length) { const r = await c.from('lic_sessions').delete().in('id', licGone); if (r.error) throw new Error('刪場次：' + r.error.message); }
+    }
 
     /* 報名：逐場比對加入與退出 */
     for (const s of now.lic) {
@@ -333,9 +364,13 @@ SYNC.push = async function () {
         r = await c.from('clients').delete().eq('listing_id', l.id); if (r.error) throw new Error('客戶：' + r.error.message);
         if (clRows.length) { r = await c.from('clients').insert(clRows); if (r.error) throw new Error('客戶：' + r.error.message); }
 
-        const fbRows = (l.feedback || []).map(x => ({ id: x.id, listing_id: l.id, author_id: N2U.get(x.by) || null, body: x.text || '', created_at: x.at }));
-        r = await c.from('listing_feedback').delete().eq('listing_id', l.id); if (r.error) throw new Error('回饋：' + r.error.message);
-        if (fbRows.length) { r = await c.from('listing_feedback').insert(fbRows); if (r.error) throw new Error('回饋：' + r.error.message); }
+        /* 回饋是院長、秘書、助教寫的。學員改自己的案件時不能連回饋一起重寫，
+           不然等於要去新增別人的那幾列，會被 RLS 擋下來。 */
+        if (amStaff) {
+          const fbRows = (l.feedback || []).map(x => ({ id: x.id, listing_id: l.id, author_id: N2U.get(x.by) || null, body: x.text || '', created_at: x.at }));
+          r = await c.from('listing_feedback').delete().eq('listing_id', l.id); if (r.error) throw new Error('回饋：' + r.error.message);
+          if (fbRows.length) { r = await c.from('listing_feedback').insert(fbRows); if (r.error) throw new Error('回饋：' + r.error.message); }
+        }
       }
     }
 
@@ -361,16 +396,36 @@ SYNC.push = async function () {
       });
       const r0 = await c.from('posts').upsert(rows); if (r0.error) throw new Error('貼文：' + r0.error.message);
       for (const x of poDirty) {
-        let r = await c.from('post_replies').delete().eq('post_id', x.id); if (r.error) throw new Error('留言：' + r.error.message);
-        const rr = (x.replies || []).map(v => ({ id: v.id, post_id: x.id, author_id: N2U.get(v.by) || null, body: v.text || '', created_at: v.at }));
-        if (rr.length) { r = await c.from('post_replies').insert(rr); if (r.error) throw new Error('留言：' + r.error.message); }
-        r = await c.from('post_interest').delete().eq('post_id', x.id); if (r.error) throw new Error('我想接：' + r.error.message);
-        const ii = (x.interest || []).map(n => N2U.get(n)).filter(Boolean).map(u => ({ post_id: x.id, user_id: u }));
-        if (ii.length) { r = await c.from('post_interest').insert(ii); if (r.error) throw new Error('我想接：' + r.error.message); }
+        if (amAdmin) {
+          // 管理者可以整則重寫，最單純
+          let r = await c.from('post_replies').delete().eq('post_id', x.id); if (r.error) throw new Error('留言：' + r.error.message);
+          const rr = (x.replies || []).map(v => ({ id: v.id, post_id: x.id, author_id: N2U.get(v.by) || null, body: v.text || '', created_at: v.at }));
+          if (rr.length) { r = await c.from('post_replies').insert(rr); if (r.error) throw new Error('留言：' + r.error.message); }
+          r = await c.from('post_interest').delete().eq('post_id', x.id); if (r.error) throw new Error('我想接：' + r.error.message);
+          const ii = (x.interest || []).map(n => N2U.get(n)).filter(Boolean).map(u => ({ post_id: x.id, user_id: u }));
+          if (ii.length) { r = await c.from('post_interest').insert(ii); if (r.error) throw new Error('我想接：' + r.error.message); }
+          continue;
+        }
+        /* 其他人只能寫自己的留言與自己的「我想接」。整則重寫會變成去新增
+           別人那幾列，被擋掉之後連自己的留言都送不出去。 */
+        if (!myUid) continue;
+        const was = prev.posts.find(p => p.id === x.id) || {};
+        const mineNow = (x.replies || []).filter(v => v.by === ME.id);
+        const mineWas = (was.replies || []).filter(v => v.by === ME.id);
+        const rGone = mineWas.filter(v => !mineNow.some(w => w.id === v.id)).map(v => v.id);
+        if (rGone.length) { const r = await c.from('post_replies').delete().in('id', rGone); if (r.error) throw new Error('刪留言：' + r.error.message); }
+        const rNew = mineNow.filter(v => JSON.stringify(v) !== JSON.stringify(mineWas.find(w => w.id === v.id) || null))
+          .map(v => ({ id: v.id, post_id: x.id, author_id: myUid, body: v.text || '', created_at: v.at }));
+        if (rNew.length) { const r = await c.from('post_replies').upsert(rNew); if (r.error) throw new Error('留言：' + r.error.message); }
+
+        const iNow = (x.interest || []).includes(ME.id), iWas = (was.interest || []).includes(ME.id);
+        if (iNow && !iWas) { const r = await c.from('post_interest').upsert({ post_id: x.id, user_id: myUid }); if (r.error) throw new Error('我想接：' + r.error.message); }
+        if (!iNow && iWas) { const r = await c.from('post_interest').delete().eq('post_id', x.id).eq('user_id', myUid); if (r.error) throw new Error('取消我想接：' + r.error.message); }
       }
     }
 
-    /* 課程 */
+    /* 課程、教材、出席都是後台在維護的，學員端不碰 */
+    if (amAdmin) {
     const ksGone = prev.courses.filter(a => !now.courses.some(b => b.id === a.id)).map(a => a.id);
     if (ksGone.length) { const r = await c.from('courses').delete().in('id', ksGone); if (r.error) throw new Error('刪課程：' + r.error.message); }
     const ksPrev = new Map(prev.courses.map(k => [k.id, JSON.stringify(k)]));
@@ -404,7 +459,7 @@ SYNC.push = async function () {
       if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
     }
 
-    /* 出席與已複習：整表重寫，資料量小（課堂數 × 人數） */
+    /* 出席：整表重寫，資料量小（課堂數 × 人數） */
     if (JSON.stringify(prev.attend) !== JSON.stringify(now.attend)) {
       const rows = [];
       Object.entries(now.attend || {}).forEach(([cid, m]) =>
@@ -412,12 +467,16 @@ SYNC.push = async function () {
       let r = await c.from('attendance').delete().neq('course_id', '\u0000'); if (r.error) throw new Error('出席：' + r.error.message);
       if (rows.length) { r = await c.from('attendance').insert(rows); if (r.error) throw new Error('出席：' + r.error.message); }
     }
-    if (JSON.stringify(prev.reviewed) !== JSON.stringify(now.reviewed)) {
-      const rows = [];
-      Object.entries(now.reviewed || {}).forEach(([cid, arr]) =>
-        (arr || []).forEach(n => { const u = N2U.get(n); if (u) rows.push({ course_id: cid, user_id: u }); }));
-      let r = await c.from('course_reviewed').delete().neq('course_id', '\u0000'); if (r.error) throw new Error('已複習：' + r.error.message);
-      if (rows.length) { r = await c.from('course_reviewed').insert(rows); if (r.error) throw new Error('已複習：' + r.error.message); }
+    }
+    /* 已複習：資料庫規則是「每個人只能寫自己那幾列」，院長也不例外，
+       所以這裡一律只送自己的差異，不做整表重寫。 */
+    if (myUid && JSON.stringify(prev.reviewed) !== JSON.stringify(now.reviewed)) {
+      const mineOf = m => new Set(Object.entries(m || {}).filter(([, a]) => (a || []).includes(ME.id)).map(([cid]) => cid));
+      const a = mineOf(prev.reviewed), b = mineOf(now.reviewed);
+      const add = [...b].filter(x => !a.has(x)).map(cid => ({ course_id: cid, user_id: myUid }));
+      const del = [...a].filter(x => !b.has(x));
+      if (add.length) { const r = await c.from('course_reviewed').upsert(add); if (r.error) throw new Error('已複習：' + r.error.message); }
+      if (del.length) { const r = await c.from('course_reviewed').delete().eq('user_id', myUid).in('course_id', del); if (r.error) throw new Error('取消已複習：' + r.error.message); }
     }
 
     this._snap = now;
