@@ -55,7 +55,7 @@ function adPeople() {
     <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
    <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
    ${selBar}
-   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th>姓名</th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
+   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th class="nw">姓名 <small class="mute" style="font-weight:400">點了可改</small></th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
 }
 CHG.adF = el => { UI.adF[el.dataset.k] = el.value; render(); };
 let adT = 0;

@@ -515,8 +515,8 @@ a.lname{color:var(--slate)}
 .syncerr{margin-top:6px;padding:6px 8px;border:1px solid var(--hot);border-radius:6px;background:var(--redbg);color:var(--hot);font-size:11px;line-height:1.45;word-break:break-word}
 .chip.ghost{opacity:.75;border-style:dashed}
 .chip.ghost:hover{opacity:1;border-style:solid}
-.tbl input.nm{background:transparent;border:1px solid transparent;border-radius:6px;padding:3px 6px;font:inherit;color:inherit}
-.tbl input.nm:hover{border-color:var(--line)}
+.tbl input.nm{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit;color:inherit}
+.tbl input.nm:hover{border-color:var(--mute)}
 .tbl input.nm:focus{border-color:var(--red);background:var(--bg);outline:none}
 
 </style>
@@ -2825,7 +2825,7 @@ function adPeople() {
     <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
    <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
    ${selBar}
-   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th>姓名</th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
+   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th class="nw">姓名 <small class="mute" style="font-weight:400">點了可改</small></th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
 }
 CHG.adF = el => { UI.adF[el.dataset.k] = el.value; render(); };
 let adT = 0;
