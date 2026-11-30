@@ -125,7 +125,7 @@ function shell(inner, r) {
     <hr><div class="lbl">切換示範身分（原型用）</div>
     ${demoAccounts().map(([id, l]) => `<button data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}・${esc(uName(id))}${id === ME.id ? ' <span class="mute">（目前）</span>' : ''}</button>`).join('')}
     <hr><button data-act="logout">${ico('logout')}登出</button></div>` : '';
-  return `<header class="top"><a class="brand" href="#home">${seal('實')}<div><b>未來仲介研究所-房仲實戰學院</b><br><span>學員系統</span></div></a>
+  return `<header class="top"><a class="brand" href="#home"><span class="logo" aria-hidden="true"></span><div><b>未來仲介研究所-房仲實戰學院</b><br><span>學員系統</span></div></a>
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
     <div class="proto">${MODE === 'live'
@@ -159,7 +159,7 @@ function loginAs(id) {
 
 /* ---- 登入 ---- */
 V.login = () => `<div class="login">
-  <section class="lhero"><div class="bigseal" aria-hidden="true"><span>實</span><span>戰</span><span>學</span><span>院</span></div>
+  <section class="lhero"><span class="logo" aria-hidden="true"></span>
   <div><h1>未來仲介研究所-房仲實戰學院</h1><p>發案、帶看、客戶溫度，每週的進度都在這裡。用你的學員編號登入。</p></div></section>
   <section class="lform"><h2>登入</h2>
    <form data-form="login" class="grid" style="display:grid;gap:12px">
