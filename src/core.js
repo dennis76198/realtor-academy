@@ -346,10 +346,10 @@ function resetDemo() { try { localStorage.removeItem(KEY); } catch (e) { /* */ }
 /* 清空示範資料。注意不能只是 removeItem —— load() 讀不到東西就會重跑 seed()，
    示範名單會原封不動長回來。要寫入一份空的但合法（v:1）的資料才擋得住。
    settings 是院長設定的排班時段等組態，不是假資料，所以保留。 */
-function clearAll() {
+function clearAll(keepUsers) {
   const keep = DB.settings || {};
   try { FS.clear(); THUMB.clear(); } catch (e) { /* */ }
-  DB = migrate({ v: 1, cohorts: [], users: [], listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: keep, library: [], groupPlan: {} });
+  DB = migrate({ v: 1, cohorts: [], users: (keepUsers || []).slice(), listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: keep, library: [], groupPlan: {} });
   reindex();
   try { localStorage.setItem(KEY, JSON.stringify(DB)); localStorage.removeItem(KEY + '-me'); } catch (e) { /* */ }
 }

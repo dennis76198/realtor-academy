@@ -224,6 +224,8 @@ ACT.delCo = async el => {
   if (!(await askConfirm(`刪除「${esc(c.name)}」？<br>${warn}<br>這個動作無法復原。`, '刪除梯次'))) return;
 
   const ids = new Set(st.map(u => u.id));
+  // 要明確登記雲端也刪 —— 少了這行，本機是乾淨了，下次 pull 整梯又長回來
+  st.filter(u => u._uuid).forEach(u => SYNC.toDelete.add(u._uuid));
   DB.users = DB.users.filter(u => !ids.has(u.id));
   DB.listings = DB.listings.filter(l => !ids.has(l.uid));
   DB.shifts = DB.shifts.filter(s => !ids.has(s.uid));
@@ -235,8 +237,18 @@ ACT.delCo = async el => {
 
 ACT.clearAll = async () => {
   const n = DB.users.length, nl = DB.listings.length;
-  if (!(await askConfirm(`清空示範資料？<br>目前的 <b>${n}</b> 位人員、<b>${nl}</b> 件案件，以及所有貼文、排班、課程與教材都會刪除。<br>排班時段等設定會保留。<br>這個動作無法復原 —— 想留底的話先按「下載 JSON」。`, '清空'))) return;
-  clearAll();
+  const cloud = MODE === 'live' && SYNC.on;
+  // ⚠️ 原本不分模式都只清本機 —— 雲端模式下按了等於沒按，重新登入資料全部回來。
+  if (!(await askConfirm(`清空示範資料？<br>目前的 <b>${n}</b> 位人員、<b>${nl}</b> 件案件，以及所有貼文、排班、課程與教材都會刪除。<br>${cloud ? '<b class="t-hot">雲端上的也會一起刪掉，全院所有人都會受影響。</b><br>' : ''}排班時段等設定會保留。<br>這個動作無法復原 —— 想留底的話先按「下載 JSON」。`, '清空'))) return;
+
+  if (cloud) {
+    // 自己那列要留著，不然推完就沒有管理者，也登不回來
+    DB.users.filter(u => u._uuid && u.id !== ME.id).forEach(u => SYNC.toDelete.add(u._uuid));
+    clearAll(DB.users.filter(u => u.id === ME.id));
+    await SYNC.push();
+    if (SYNC.state !== 'ok') { render(); return toast('雲端沒有清乾淨：' + SYNC.msg); }
+  } else clearAll();
+
   await AUTH.signOut();
   ME = null; UI.menu = false; location.hash = '';
   render(); toast('已清空，請重新登入');
