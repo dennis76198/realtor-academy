@@ -401,10 +401,17 @@ FORMS.reply = f => { const p = IX.p.get(f.pid.value); const t = f.text.value.tri
 /* ---- 我的資料 ---- */
 V.me = () => {
   const u = ME;
-  const info = [['編號', u.id], ['姓名', u.name], ['身分', roleName(u)]];
-  if (isStu(u)) info.push(['梯次', coName(u.cohort)], ['小組', u.leaderId ? grpName(u) : '尚未選擇']);
+  /* 姓名在這裡就能改。原本只有後台 → 人員與角色改得動，但會來找「我的名字」
+     的人第一個點的一定是這一頁，找不到就以為名字是固定的。
+     資料庫規則本來就允許每個人改自己那一列，不用額外開權限。 */
+  const info = [
+    ['編號', esc(u.id)],
+    ['姓名', `<input class="nm" value="${esc(u.name)}" data-chg="uName" data-id="${esc(u.id)}" aria-label="姓名" style="width:9em"> <small class="mute">點了可改</small>`],
+    ['身分', esc(roleName(u))]
+  ];
+  if (isStu(u)) info.push(['梯次', esc(coName(u.cohort))], ['小組', esc(u.leaderId ? grpName(u) : '尚未選擇')]);
   return ph('我的資料', '') + `<div class="grid2" style="align-items:start"><div class="card"><div class="row">${seal(sealCh(u), 'lg fill')}<div><b style="font-size:18px">${esc(u.name)}</b><br><span class="mute">${roleName(u)}</span></div></div>
-   <table class="tbl" style="margin-top:14px"><tbody>${info.map(([k, v]) => `<tr><td class="mute" style="width:6em">${k}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>
+   <table class="tbl" style="margin-top:14px"><tbody>${info.map(([k, v]) => `<tr><td class="mute" style="width:6em">${k}</td><td>${v}</td></tr>`).join('')}</tbody></table></div>
    <form class="card" data-form="pw" style="display:grid;gap:12px"><b>修改密碼</b><label class="f">目前密碼<input type="password" name="old" id="pwOld" required autocomplete="current-password"></label><label class="f">新密碼<input type="password" name="n1" id="pwN1" required minlength="4" autocomplete="new-password"></label><label class="f">再輸入一次<input type="password" name="n2" id="pwN2" required autocomplete="new-password"></label><div><button class="btn dark">更新密碼</button></div></form>
    ${isStu(u) && !u.isLeader ? `<form class="card full" data-form="leader"><b>選擇組長</b><p class="mute" style="margin:4px 0 12px;font-size:14px">選擇後，你的案件數據會累計到該組。</p>${leaderPicker(u.leaderId)}<div style="margin-top:12px"><button class="btn pri">確認</button></div></form>` : ''}
    ${isStu(u) && u.isLeader ? `<div class="card full"><b>${esc(u.groupName)}的組員</b><div class="row" style="margin-top:10px">${studentsOf({ leader: u.id }).map(m => `<span class="tag">${esc(m.name)}</span>`).join('')}</div><p class="mute" style="font-size:13px;margin-top:10px">組長身分由後台設定。</p></div>` : ''}</div>`;
