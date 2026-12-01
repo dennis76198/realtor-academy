@@ -146,17 +146,17 @@ function licCalHTML() {
   for (let i = 0; i < lead; i++) cells += '<span></span>';
   for (let d = 1; d <= days; d++) {
     const k = `${y}-${pad(m)}-${pad(d)}`;
-    cells += `<button type="button" class="cal-d${sel.has(k) ? ' on' : ''}${k === TODAY_S ? ' today' : ''}" data-act="licDay" data-d="${k}" aria-pressed="${sel.has(k)}">${d}</button>`;
+    cells += `<button type="button" class="lcal-d${sel.has(k) ? ' on' : ''}${k === TODAY_S ? ' today' : ''}" data-act="licDay" data-d="${k}" aria-pressed="${sel.has(k)}">${d}</button>`;
   }
   const list = UI.licSel.slice().sort();
-  return `<div class="cal-h">
+  return `<div class="lcal-h">
       <button type="button" class="btn sm ghost" data-act="licMon" data-v="-1" aria-label="上個月">‹</button>
       <b>${mLabel(UI.licMon)}</b>
       <button type="button" class="btn sm ghost" data-act="licMon" data-v="1" aria-label="下個月">›</button>
       ${list.length ? `<button type="button" class="btn sm ghost" data-act="licClr" style="margin-left:auto">清掉這 ${list.length} 天</button>` : ''}
     </div>
-    <div class="cal-w">${WD.map(w => `<span>${w}</span>`).join('')}</div>
-    <div class="cal-g">${cells}</div>
+    <div class="lcal-w">${WD.map(w => `<span>${w}</span>`).join('')}</div>
+    <div class="lcal-g">${cells}</div>
     <p class="mute" style="font-size:13px;margin:8px 0 0">${list.length
       ? `已選 <b>${list.length}</b> 天：${list.map(mdw).join('、')}`
       : '點日期選上課日。可以跳著選，也可以換月份。'}</p>`;
@@ -192,7 +192,7 @@ function licForm(s) {
   return `<form data-form="lic" style="display:grid;gap:12px">
     <input type="hidden" name="id" value="${esc(s?.id || '')}">
     <label class="f">場次名稱<input name="title" id="licT" required value="${esc(s?.title || '營業員證照課')}" placeholder="例如：營業員證照課（第一場）"></label>
-    <div class="f"><label>上課日期</label><div id="licCal" class="cal">${licCalHTML()}</div></div>
+    <div class="f"><label>上課日期</label><div id="licCal" class="lcal">${licCalHTML()}</div></div>
     <div class="grid2">
       <label class="f">每日開始<input type="time" name="start" required value="${esc(s?.start || '09:00')}"></label>
       <label class="f">每日結束<input type="time" name="end" required value="${esc(s?.end || '17:00')}"></label>
