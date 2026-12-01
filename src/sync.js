@@ -121,7 +121,7 @@ SYNC.pull = async function () {
       m[n] = {
         name: r.name || '', idNo: r.id_no || '', birth: r.birth || '',
         tel: r.tel || '', mobile: r.mobile || '', email: r.email || '',
-        city: r.city || '', district: r.district || '', addr: r.addr || '',
+        addr: [r.city === '其他' ? '' : r.city, r.district, r.addr].filter(Boolean).join(''),
         job: r.job || '', at: r.updated_at || ''
       };
     });
@@ -363,7 +363,7 @@ SYNC.push = async function () {
           session_id: s.id, user_id: uid,
           name: b.name || null, id_no: b.idNo || null, birth: b.birth || null,
           tel: b.tel || null, mobile: b.mobile || null, email: b.email || null,
-          city: b.city || null, district: b.district || null, addr: b.addr || null,
+          city: null, district: null, addr: b.addr || null,
           job: b.job || null, updated_at: b.at || new Date().toISOString()
         });
         if (r.error) throw new Error('報名資料：' + r.error.message);

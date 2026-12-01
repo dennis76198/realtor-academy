@@ -811,7 +811,7 @@ SYNC.pull = async function () {
       m[n] = {
         name: r.name || '', idNo: r.id_no || '', birth: r.birth || '',
         tel: r.tel || '', mobile: r.mobile || '', email: r.email || '',
-        city: r.city || '', district: r.district || '', addr: r.addr || '',
+        addr: [r.city === '其他' ? '' : r.city, r.district, r.addr].filter(Boolean).join(''),
         job: r.job || '', at: r.updated_at || ''
       };
     });
@@ -1053,7 +1053,7 @@ SYNC.push = async function () {
           session_id: s.id, user_id: uid,
           name: b.name || null, id_no: b.idNo || null, birth: b.birth || null,
           tel: b.tel || null, mobile: b.mobile || null, email: b.email || null,
-          city: b.city || null, district: b.district || null, addr: b.addr || null,
+          city: null, district: null, addr: b.addr || null,
           job: b.job || null, updated_at: b.at || new Date().toISOString()
         });
         if (r.error) throw new Error('報名資料：' + r.error.message);
@@ -3711,8 +3711,8 @@ ACT.licDel = async el => {
   save(); render(); toast('已刪除');
 };
 /* 後台 → 看某一場的報名資料。要送件給協會，所以能整表複製或下載 CSV。 */
-const LIC_COLS = [['name', '姓名'], ['idNo', '身分證字號'], ['birth', '出生（民國）'], ['mobile', '手機'], ['tel', '聯絡電話'], ['email', 'E-mail'], ['addr2', '通訊地址'], ['job', '職業']];
-const licCell = (r, k) => k === 'birth' ? roc(r.birth) : k === 'addr2' ? [r.city === '其他' ? '' : r.city, r.district, r.addr].filter(Boolean).join('') : (r[k] || '');
+const LIC_COLS = [['name', '姓名'], ['idNo', '身分證字號'], ['birth', '出生（民國）'], ['mobile', '手機'], ['tel', '聯絡電話'], ['email', 'E-mail'], ['addr', '通訊地址'], ['job', '職業']];
+const licCell = (r, k) => k === 'birth' ? roc(r.birth) : (r[k] || '');
 function licRegRows(s) {
   return (s.signups || []).map(id => ({ id, u: uName(id), r: licRegOf(s, id) }));
 }
@@ -3808,7 +3808,7 @@ function licRegForm(s) {
   const prev = licRegOf(s, ME.id)
     || (DB.lic.map(x => licRegOf(x, ME.id)).filter(Boolean).pop())
     || {};
-  const city = prev.city || '', job = prev.job || '仲介業';
+  const job = prev.job || '仲介業';
   return `<form data-form="licReg" style="display:grid;gap:12px">
     <input type="hidden" name="sid" value="${esc(s.id)}">
     <p class="mute" style="font-size:14px;margin:0">${esc(licDays(s))}・每日 ${esc(s.start)}–${esc(s.end)}${licExam(s) ? `<br>考試 ${esc(licExam(s))}` : ''}</p>
@@ -3820,24 +3820,11 @@ function licRegForm(s) {
       <label class="f">手機<input name="mobile" required inputmode="tel" value="${esc(prev.mobile || '')}" placeholder="0910123456"></label>
       <label class="f">聯絡電話<input name="tel" inputmode="tel" value="${esc(prev.tel || '')}" placeholder="02-12345678（可不填）"></label>
       <label class="f full">E-mail<input type="email" name="email" required value="${esc(prev.email || '')}" placeholder="發送課程通知用"></label>
-      <label class="f">縣市<select name="city" data-chg="licCity" required>${opt('', '請選擇', city)}${Object.keys(CITIES).map(c => opt(c, c, city)).join('')}${opt('其他', '其他', city)}</select></label>
-      <label class="f">鄉鎮市區<span id="licDistWrap">${licDistHTML(city, prev.district || '')}</span></label>
-      <label class="f full">地址<input name="addr" required value="${esc(prev.addr || '')}" placeholder="例如：復興南路一段368號4樓之1"></label>
+      <label class="f full">通訊地址<input name="addr" required value="${esc(prev.addr || '')}" placeholder="例如：台北市大安區復興南路一段368號4樓之1"></label>
     </div>
     <p class="mute" style="font-size:13px;margin:-4px 0 0">這些是報名營業員證照課要送給協會的資料，只有你自己和院長、秘書、助教看得到，同梯的人看不到。</p>
     <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">送出報名</button></div></form>`;
 }
-/* 縣市清單裡沒有的地方就改用手打，不要把人擋在外面 */
-function licDistHTML(city, cur) {
-  const ds = CITIES[city];
-  return ds ? `<select name="district" required>${opt('', '請選擇', cur)}${ds.map(d => opt(d, d, cur)).join('')}</select>`
-    : `<input name="district" required value="${esc(cur)}" placeholder="鄉鎮市區">`;
-}
-CHG.licCity = el => {
-  const w = document.getElementById('licDistWrap'); if (!w) return;
-  w.innerHTML = licDistHTML(el.value, '');
-};
-
 FORMS.licReg = f => {
   const s = DB.lic.find(x => x.id === f.sid.value); if (!s) return toast('找不到這個場次');
   const idNo = f.idNo.value.trim().toUpperCase();
@@ -3846,7 +3833,7 @@ FORMS.licReg = f => {
   const d = {
     name: f.name.value.trim(), idNo, birth: f.birth.value,
     tel: f.tel.value.trim(), mobile: f.mobile.value.trim(), email: f.email.value.trim(),
-    city: f.city.value, district: f.district.value.trim(), addr: f.addr.value.trim(),
+    addr: f.addr.value.trim(),
     job: f.job.value, at: new Date().toISOString()
   };
   s.reg = s.reg || {};
