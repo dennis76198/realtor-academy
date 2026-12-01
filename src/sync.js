@@ -55,12 +55,14 @@ SYNC.pull = async function () {
   this._pulling = true;
   this.mark('pulling');
   try {
-    const [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv] = await Promise.all([
+    const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv] = await Promise.all([
       c.from('cohorts').select('*'),
       c.from('groups').select('*'),
       c.from('profiles').select('*'),
       c.from('lic_sessions').select('*'),
       c.from('lic_signups').select('*'),
+      /* 報名表帶個資，RLS 只會給自己那幾列；幹部才拿得到全部。 */
+      c.from('lic_forms').select('*'),
       c.from('listings').select('*'),
       c.from('listing_stats').select('*'),
       c.from('clients').select('*'),
@@ -112,6 +114,17 @@ SYNC.pull = async function () {
     gr.data.filter(g => !g.leader_id).forEach(g => (DB.groupPlan[g.cohort_id] ||= []).push(g.name));
 
     // 報名記錄依場次分組，順便把 uuid 換回編號
+    const byF = new Map();
+    (lf.data || []).forEach(r => {
+      const n = U2N.get(r.user_id); if (!n) return;
+      const m = byF.get(r.session_id) || {}; byF.set(r.session_id, m);
+      m[n] = {
+        name: r.name || '', idNo: r.id_no || '', birth: r.birth || '',
+        tel: r.tel || '', mobile: r.mobile || '', email: r.email || '',
+        city: r.city || '', district: r.district || '', addr: r.addr || '',
+        job: r.job || '', at: r.updated_at || ''
+      };
+    });
     const byS = new Map();
     su.data.forEach(s => {
       const n = U2N.get(s.user_id); if (!n) return;
@@ -124,7 +137,7 @@ SYNC.pull = async function () {
       place: x.place || '', note: x.note || '', cap: x.cap || 0,
       dates: x.dates || [],
       examDate: x.exam_date || '', examStart: (x.exam_start || '').slice(0, 5), examEnd: (x.exam_end || '').slice(0, 5),
-      cohorts: x.cohorts || [], signups: byS.get(x.id) || []
+      cohorts: x.cohorts || [], signups: byS.get(x.id) || [], reg: byF.get(x.id) || {}
     }));
 
     /* 案件：每週數據、客戶、回饋原本是巢狀在案件物件裡，資料庫拆成三張表，
@@ -335,6 +348,26 @@ SYNC.push = async function () {
       const removed = before.filter(n => !nowS.includes(n)).map(n => N2U.get(n)).filter(Boolean);
       if (added.length) { const r = await c.from('lic_signups').upsert(added.map(u => ({ session_id: s.id, user_id: u }))); if (r.error) throw new Error('報名：' + r.error.message); }
       if (removed.length) { const r = await c.from('lic_signups').delete().eq('session_id', s.id).in('user_id', removed); if (r.error) throw new Error('取消報名：' + r.error.message); }
+
+      /* 報名表。學員拉下來的只有自己那一列，所以只能比對自己那一筆 ——
+         拿整個 reg 去推會變成要寫別人的資料，被 RLS 擋下來。 */
+      const regWas = (prev.lic.find(x => x.id === s.id) || {}).reg || {};
+      const regNow = s.reg || {};
+      const who = amAdmin ? [...new Set([...Object.keys(regWas), ...Object.keys(regNow)])] : [ME.id];
+      for (const n of who) {
+        const uid = N2U.get(n); if (!uid) continue;
+        const a = regWas[n], b = regNow[n];
+        if (JSON.stringify(a || null) === JSON.stringify(b || null)) continue;
+        if (!b) { const r = await c.from('lic_forms').delete().eq('session_id', s.id).eq('user_id', uid); if (r.error) throw new Error('刪報名資料：' + r.error.message); continue; }
+        const r = await c.from('lic_forms').upsert({
+          session_id: s.id, user_id: uid,
+          name: b.name || null, id_no: b.idNo || null, birth: b.birth || null,
+          tel: b.tel || null, mobile: b.mobile || null, email: b.email || null,
+          city: b.city || null, district: b.district || null, addr: b.addr || null,
+          job: b.job || null, updated_at: b.at || new Date().toISOString()
+        });
+        if (r.error) throw new Error('報名資料：' + r.error.message);
+      }
     }
 
     /* 案件。巢狀的每週數據、客戶、回饋各自拆成子表，用「整案重寫」處理 ——

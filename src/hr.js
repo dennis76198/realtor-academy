@@ -133,6 +133,15 @@ const licExam = s => s.examDate
 /* 空陣列 = 全梯都能報。限定之後其他梯看得到但報不了，避免報錯場次。 */
 const licOpenTo = (s, u) => !s.cohorts || !s.cohorts.length || s.cohorts.includes(u.cohort);
 const licCoLabel = s => (!s.cohorts || !s.cohorts.length) ? '全梯皆可報名' : s.cohorts.map(coName).join('、');
+/* 報名表。協會送件要的欄位，照紙本的順序排。 */
+const LIC_JOBS = ['土地開發', '營建業', '地政士', '代管業', '包租業', '仲介業', '代銷業', '其他'];
+const licRegOf = (s, uid) => (s.reg || {})[uid] || null;
+/* 民國年。送出去的名冊是用民國寫的，這裡只負責顯示，存的還是西元。 */
+const roc = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-').map(Number); return `${y - 1911}/${m}/${d}`; };
+/* 身分證：一個英文字母加九個數字。只擋明顯打錯的，不做檢查碼 ——
+   新式居留證的編碼規則不同，驗太嚴會把人擋在外面。 */
+const idOk = v => /^[A-Za-z][0-9]{9}$/.test(String(v || '').trim());
+
 /* 這個人報了哪一場（人事檢核表要用） */
 const licOf = uid => DB.lic.find(s => (s.signups || []).includes(uid)) || null;
 
@@ -175,8 +184,8 @@ function adLic() {
       <td class="nw"><b>${esc(s.title)}</b>${s.place ? `<small class="mute"><br>${esc(s.place)}</small>` : ''}<small class="mute"><br>${esc(licCoLabel(s))}</small></td>
       <td style="min-width:13em">${licDays(s)}<small class="mute"><br>每日 ${esc(s.start)}–${esc(s.end)}</small>${licExam(s) ? `<small class="t-hot"><br>考試 ${esc(licExam(s))}</small>` : '<small class="mute"><br>考試未定</small>'}</td>
       <td class="num ${licFull(s) ? 't-hot' : ''}">${n}${s.cap > 0 ? ` / ${s.cap}` : ''}</td>
-      <td style="font-size:14px">${n ? (s.signups).map(id => esc(uName(id))).join('、') : '<span class="mute">還沒有人報名</span>'}</td>
-      <td class="nw"><button class="btn sm ghost" data-act="licEdit" data-id="${s.id}">編輯</button><button class="btn sm ghost danger" data-act="licDel" data-id="${s.id}">刪除</button></td>
+      <td style="font-size:14px">${n ? (s.signups).map(id => licRegOf(s, id) ? esc(uName(id)) : `<span class="t-hot" title="還沒填報名資料">${esc(uName(id))}⚠</span>`).join('、') : '<span class="mute">還沒有人報名</span>'}</td>
+      <td class="nw">${n ? `<button class="btn sm" data-act="licRegs" data-id="${s.id}">報名資料</button>` : ''}<button class="btn sm ghost" data-act="licEdit" data-id="${s.id}">編輯</button><button class="btn sm ghost danger" data-act="licDel" data-id="${s.id}">刪除</button></td>
     </tr>`;
   }).join('');
 
@@ -248,6 +257,36 @@ ACT.licDel = async el => {
   DB.lic = DB.lic.filter(x => x.id !== s.id);
   save(); render(); toast('已刪除');
 };
+/* 後台 → 看某一場的報名資料。要送件給協會，所以能整表複製或下載 CSV。 */
+const LIC_COLS = [['name', '姓名'], ['idNo', '身分證字號'], ['birth', '出生（民國）'], ['mobile', '手機'], ['tel', '聯絡電話'], ['email', 'E-mail'], ['addr2', '通訊地址'], ['job', '職業']];
+const licCell = (r, k) => k === 'birth' ? roc(r.birth) : k === 'addr2' ? [r.city === '其他' ? '' : r.city, r.district, r.addr].filter(Boolean).join('') : (r[k] || '');
+function licRegRows(s) {
+  return (s.signups || []).map(id => ({ id, u: uName(id), r: licRegOf(s, id) }));
+}
+ACT.licRegs = el => {
+  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
+  const list = licRegRows(s);
+  const body = list.map((x, i) => x.r
+    ? `<tr><td class="num mute">${i + 1}</td><td class="nw"><b>${esc(x.u)}</b><small class="mute"> ${esc(x.id)}</small></td>${LIC_COLS.map(([k]) => `<td class="nw">${esc(licCell(x.r, k))}</td>`).join('')}</tr>`
+    : `<tr><td class="num mute">${i + 1}</td><td class="nw"><b>${esc(x.u)}</b><small class="mute"> ${esc(x.id)}</small></td><td colspan="${LIC_COLS.length}" class="t-hot">還沒填報名資料</td></tr>`).join('');
+  modal(`${s.title}・報名資料`, `<p class="mute" style="font-size:14px;margin:0 0 10px">${esc(licDays(s))}・共 ${list.length} 人。身分證字號等資料只有院長、秘書、助教看得到。</p>
+    <div class="scroll" style="max-height:52vh;overflow:auto"><table class="tbl mid"><thead><tr><th class="num">#</th><th>學員</th>${LIC_COLS.map(([, l]) => `<th class="nw">${l}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="foot"><button class="btn" data-act="closeModal">關閉</button><button class="btn" data-act="licRegCopy" data-id="${s.id}">複製成文字</button><button class="btn pri" data-act="licRegCsv" data-id="${s.id}">下載 CSV</button></div>`, { wide: true });
+};
+ACT.licRegCopy = el => {
+  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
+  const t = licRegRows(s).map((x, i) => x.r
+    ? `${i + 1}. ${x.u}　${LIC_COLS.map(([k, l]) => `${l} ${licCell(x.r, k)}`).join('　')}`
+    : `${i + 1}. ${x.u}　（還沒填報名資料）`).join('\n');
+  copyText(`【${s.title}】${licDays(s)}\n報名資料 ${licRegRows(s).length} 人\n\n${t}`);
+};
+ACT.licRegCsv = el => {
+  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
+  const rows = [['編號', '學員', ...LIC_COLS.map(c => c[1])],
+  ...licRegRows(s).map(x => [x.id, x.u, ...LIC_COLS.map(([k]) => x.r ? licCell(x.r, k) : '')])];
+  saveText(`${s.title}_報名資料_${s.date}.csv`, toCSV(rows));
+};
+
 ACT.licCopyAll = () => {
   const t = licSorted().map(s => `【${s.title}】${licDays(s)} 每日 ${s.start}–${s.end}${s.place ? '｜' + s.place : ''}${licExam(s) ? '\n考試 ' + licExam(s) : ''}\n報名 ${(s.signups || []).length}${s.cap > 0 ? '/' + s.cap : ''} 人：${(s.signups || []).map(uName).join('、') || '（無）'}`).join('\n\n');
   copyText('營業員課程報名總表\n\n' + t);
@@ -284,19 +323,86 @@ function vLic() {
       </div>
       <div class="row" style="margin-top:12px;justify-content:space-between">
         <span class="mute" style="font-size:14px">已報名 ${n}${s.cap > 0 ? ` / ${s.cap}` : ' 人'}</span>
-        <button class="btn sm ${on ? 'ghost' : 'pri'}" data-act="licJoin" data-id="${s.id}"${(full || !okCo) && !on ? ' disabled' : ''}>${on ? '取消報名' : !okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button>
+        <span class="row" style="gap:6px">${on ? `<button class="btn sm" data-act="licRegEdit" data-id="${s.id}">修改資料</button>` : ''}
+          <button class="btn sm ${on ? 'ghost' : 'pri'}" data-act="licJoin" data-id="${s.id}"${(full || !okCo) && !on ? ' disabled' : ''}>${on ? '取消報名' : !okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button></span>
       </div></section>`;
   }).join('')}</div>`;
 }
 
-ACT.licJoin = el => {
+ACT.licJoin = async el => {
   const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
   s.signups = s.signups || [];
   const i = s.signups.indexOf(ME.id);
-  if (i >= 0) { s.signups.splice(i, 1); save(); render(); return toast('已取消報名'); }
+  if (i >= 0) {
+    if (!(await askConfirm(`取消報名「${esc(s.title)}」？<br>你填的報名資料也會一起刪掉。`, '取消報名'))) return;
+    s.signups.splice(i, 1);
+    if (s.reg) delete s.reg[ME.id];
+    save(); render(); return toast('已取消報名');
+  }
   if (!licOpenTo(s, ME)) return toast(`這個場次只開放${licCoLabel(s)}報名`);
   if (licFull(s)) return toast('這個場次已經額滿');
-  s.signups.push(ME.id); save(); render(); toast(`已報名「${s.title}」`);
+  modal(`報名「${s.title}」`, licRegForm(s));
+};
+/* 已經報名的人要改填錯的資料 */
+ACT.licRegEdit = el => {
+  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
+  modal('修改報名資料', licRegForm(s));
+};
+
+/* 報名表。欄位照協會紙本的順序，送件時好對。 */
+function licRegForm(s) {
+  /* 同一個人在別場填過就拿來帶入，不用重打身分證和地址 */
+  const prev = licRegOf(s, ME.id)
+    || (DB.lic.map(x => licRegOf(x, ME.id)).filter(Boolean).pop())
+    || {};
+  const city = prev.city || '', job = prev.job || '仲介業';
+  return `<form data-form="licReg" style="display:grid;gap:12px">
+    <input type="hidden" name="sid" value="${esc(s.id)}">
+    <p class="mute" style="font-size:14px;margin:0">${esc(licDays(s))}・每日 ${esc(s.start)}–${esc(s.end)}${licExam(s) ? `<br>考試 ${esc(licExam(s))}` : ''}</p>
+    <div class="grid2">
+      <label class="f">姓名<input name="name" required value="${esc(prev.name || ME.name)}"></label>
+      <label class="f">身分證字號<input name="idNo" required value="${esc(prev.idNo || '')}" placeholder="A123456789" style="text-transform:uppercase"></label>
+      <label class="f">出生日期<input type="date" name="birth" required value="${esc(prev.birth || '')}"></label>
+      <label class="f">職業<select name="job" required>${LIC_JOBS.map(j => opt(j, j, job)).join('')}</select></label>
+      <label class="f">手機<input name="mobile" required inputmode="tel" value="${esc(prev.mobile || '')}" placeholder="0910123456"></label>
+      <label class="f">聯絡電話<input name="tel" inputmode="tel" value="${esc(prev.tel || '')}" placeholder="02-12345678（可不填）"></label>
+      <label class="f full">E-mail<input type="email" name="email" required value="${esc(prev.email || '')}" placeholder="發送課程通知用"></label>
+      <label class="f">縣市<select name="city" data-chg="licCity" required>${opt('', '請選擇', city)}${Object.keys(CITIES).map(c => opt(c, c, city)).join('')}${opt('其他', '其他', city)}</select></label>
+      <label class="f">鄉鎮市區<span id="licDistWrap">${licDistHTML(city, prev.district || '')}</span></label>
+      <label class="f full">地址<input name="addr" required value="${esc(prev.addr || '')}" placeholder="例如：復興南路一段368號4樓之1"></label>
+    </div>
+    <p class="mute" style="font-size:13px;margin:-4px 0 0">這些是報名營業員證照課要送給協會的資料，只有你自己和院長、秘書、助教看得到，同梯的人看不到。</p>
+    <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">送出報名</button></div></form>`;
+}
+/* 縣市清單裡沒有的地方就改用手打，不要把人擋在外面 */
+function licDistHTML(city, cur) {
+  const ds = CITIES[city];
+  return ds ? `<select name="district" required>${opt('', '請選擇', cur)}${ds.map(d => opt(d, d, cur)).join('')}</select>`
+    : `<input name="district" required value="${esc(cur)}" placeholder="鄉鎮市區">`;
+}
+CHG.licCity = el => {
+  const w = document.getElementById('licDistWrap'); if (!w) return;
+  w.innerHTML = licDistHTML(el.value, '');
+};
+
+FORMS.licReg = f => {
+  const s = DB.lic.find(x => x.id === f.sid.value); if (!s) return toast('找不到這個場次');
+  const idNo = f.idNo.value.trim().toUpperCase();
+  if (!idOk(idNo)) return toast('身分證字號格式不對，應該是 1 個英文字母加 9 個數字');
+  if (licFull(s) && !(s.signups || []).includes(ME.id)) return toast('不好意思，剛剛已經額滿了');
+  const d = {
+    name: f.name.value.trim(), idNo, birth: f.birth.value,
+    tel: f.tel.value.trim(), mobile: f.mobile.value.trim(), email: f.email.value.trim(),
+    city: f.city.value, district: f.district.value.trim(), addr: f.addr.value.trim(),
+    job: f.job.value, at: new Date().toISOString()
+  };
+  s.reg = s.reg || {};
+  s.reg[ME.id] = d;
+  s.signups = s.signups || [];
+  const isNew = !s.signups.includes(ME.id);
+  if (isNew) s.signups.push(ME.id);
+  save(); closeModal(); render();
+  toast(isNew ? `已報名「${s.title}」` : '報名資料已更新');
 };
 
 /* 獨立一頁，學員從左側欄直接進得來 —— 原本藏在「課程教材」的分頁裡太難找。 */
