@@ -87,7 +87,7 @@ SYNC.pull = async function () {
     /* ⚠️ 還沒建立雲端帳號的人（_uuid 是空的）必須留著。
        直接用雲端那份覆蓋 DB.users 的話，Excel 剛匯入、帳號還沒建好的
        學員會在下一次 pull 被整批抹掉 —— 那是實際發生過的資料遺失。 */
-    const pendingUsers = (DB.users || []).filter(u => !u._uuid);
+    const pendingUsers = (DB.users || []).filter(u => !u._uuid && !u._demo);
 
     // 小組：資料庫是一張表，本機是「組長身上掛 groupName、組員掛 leaderId」
     const gById = new Map(gr.data.map(g => [g.id, g]));
