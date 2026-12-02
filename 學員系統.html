@@ -766,7 +766,9 @@ SYNC.pull = async function () {
       c.from('attendance').select('*'),
       c.from('course_reviewed').select('*'),
     ]);
-    for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv]) if (r.error) throw new Error(r.error.message);
+    for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv]) {
+      if (r.error) { const e = new Error(r.error.message); e.code = r.error.code; throw e; }
+    }
 
     U2N.clear(); N2U.clear();
     pf.data.forEach(p => mapUser(p.id, p.student_no));
@@ -893,6 +895,19 @@ SYNC.pull = async function () {
     return true;
   } catch (e) {
     this.on = false;
+    if (e.code === '42501' && !this._reauth) {
+      this._pulling = false; this._reauth = true;
+      try {
+        const { data, error } = await c.auth.refreshSession();
+        if (!error && data && data.session) { const ok = await this.pull(); this._reauth = false; return ok; }
+      } catch (x) { /* 換不到就走下面的登出 */ }
+      this._reauth = false;
+      this.mark('error', '登入已失效，請重新登入');
+      try { await AUTH.signOut(); } catch (x) { /* */ }
+      ME = null; location.hash = ''; render();
+      toast('登入已過期，請重新登入');
+      return false;
+    }
     this.mark('error', e.message || String(e));
     return false;
   } finally {
@@ -1056,7 +1071,9 @@ SYNC.push = async function () {
           city: null, district: null, addr: b.addr || null,
           job: b.job || null, updated_at: b.at || new Date().toISOString()
         });
-        if (r.error) throw new Error('報名資料：' + r.error.message);
+        if (r.error) throw new Error(r.error.code === 'PGRST205'
+          ? '報名資料：雲端還沒有 lic_forms 這張表，請先在 Supabase 跑 13_lic_forms.sql'
+          : '報名資料：' + r.error.message);
       }
     }
 
