@@ -277,12 +277,22 @@ ACT.licRegs = el => {
   const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
   const list = licRegRows(s);
   const body = list.map((x, i) => x.r
-    ? `<tr><td class="num mute">${i + 1}</td><td class="nw"><b>${esc(x.u)}</b><small class="mute"> ${esc(x.id)}</small></td>${LIC_COLS.map(([k]) => `<td class="nw">${esc(licCell(x.r, k))}</td>`).join('')}</tr>`
-    : `<tr><td class="num mute">${i + 1}</td><td class="nw"><b>${esc(x.u)}</b><small class="mute"> ${esc(x.id)}</small></td><td colspan="${LIC_COLS.length}" class="t-hot">還沒填報名資料</td></tr>`).join('');
+    ? `<tr><td class="num mute">${i + 1}</td><td class="nw"><b>${esc(x.u)}</b><small class="mute"> ${esc(x.id)}</small></td>${LIC_COLS.map(([k]) => `<td class="nw">${esc(licCell(x.r, k))}</td>`).join('')}<td class="nw"><button class="btn sm ghost danger" data-act="licKick" data-id="${s.id}" data-u="${esc(x.id)}">取消報名</button></td></tr>`
+    : `<tr><td class="num mute">${i + 1}</td><td class="nw"><b>${esc(x.u)}</b><small class="mute"> ${esc(x.id)}</small></td><td colspan="${LIC_COLS.length}" class="t-hot">還沒填報名資料</td><td class="nw"><button class="btn sm ghost danger" data-act="licKick" data-id="${s.id}" data-u="${esc(x.id)}">取消報名</button></td></tr>`).join('');
   modal(`${s.title}・報名資料`, `<p class="mute" style="font-size:14px;margin:0 0 10px">${esc(licDays(s))}・共 ${list.length} 人。身分證字號等資料只有院長、秘書、助教看得到。</p>
-    <div class="scroll" style="max-height:52vh;overflow:auto"><table class="tbl mid"><thead><tr><th class="num">#</th><th>學員</th>${LIC_COLS.map(([, l]) => `<th class="nw">${l}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="scroll" style="max-height:52vh;overflow:auto"><table class="tbl mid"><thead><tr><th class="num">#</th><th>學員</th>${LIC_COLS.map(([, l]) => `<th class="nw">${l}</th>`).join('')}<th></th></tr></thead><tbody>${body}</tbody></table></div>
     <div class="foot"><button class="btn" data-act="closeModal">關閉</button><button class="btn" data-act="licRegCopy" data-id="${s.id}">複製成文字</button><button class="btn pri" data-act="licRegCsv" data-id="${s.id}">下載 CSV</button></div>`, { wide: true });
 };
+/* 學員自己退不掉，所以這裡是唯一的出口 */
+ACT.licKick = async el => {
+  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
+  const uid = el.dataset.u;
+  if (!(await askConfirm(`取消 <b>${esc(uName(uid))}</b> 在「${esc(s.title)}」的報名？<br>他填的報名資料也會一起刪掉。`, '取消報名'))) return;
+  s.signups = (s.signups || []).filter(x => x !== uid);
+  if (s.reg) delete s.reg[uid];
+  save(); closeModal(); render(); toast(`已取消 ${uName(uid)} 的報名`);
+};
+
 ACT.licRegCopy = el => {
   const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
   const t = licRegRows(s).map((x, i) => x.r
@@ -316,8 +326,8 @@ function vLic() {
     </section>`).join('')}</div>`;
 
   return `<p class="mute" style="font-size:14px;margin-bottom:12px">${mine.length
-    ? `你已報名 <b>${mine.length}</b> 個場次：${mine.map(s => esc(s.title) + '（' + licDaysShort(s) + '）').join('、')}`
-    : '挑一個方便的時段報名。報名後還可以取消。'}</p>
+    ? `你已報名 <b>${mine.length}</b> 個場次：${mine.map(s => esc(s.title) + '（' + licDaysShort(s) + '）').join('、')}。要改場次或取消，請洽秘書。`
+    : '挑一個方便的時段報名。<b>送出後不能自己取消</b>，要調整請洽秘書。'}</p>
    <div class="grid2" style="align-items:start">${ss.map(s => {
     const on = (s.signups || []).includes(ME.id);
     const n = (s.signups || []).length;
@@ -333,22 +343,19 @@ function vLic() {
       </div>
       <div class="row" style="margin-top:12px;justify-content:space-between">
         <span class="mute" style="font-size:14px">已報名 ${n}${s.cap > 0 ? ` / ${s.cap}` : ' 人'}</span>
-        <span class="row" style="gap:6px">${on ? `<button class="btn sm" data-act="licRegEdit" data-id="${s.id}">修改資料</button>` : ''}
-          <button class="btn sm ${on ? 'ghost' : 'pri'}" data-act="licJoin" data-id="${s.id}"${(full || !okCo) && !on ? ' disabled' : ''}>${on ? '取消報名' : !okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button></span>
+        <span class="row" style="gap:6px">${on
+      ? `<span class="mute" style="font-size:13px">要取消請洽秘書</span><button class="btn sm" data-act="licRegEdit" data-id="${s.id}">修改我的資料</button>`
+      : `<button class="btn sm pri" data-act="licJoin" data-id="${s.id}"${(full || !okCo) ? ' disabled' : ''}>${!okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button>`}</span>
       </div></section>`;
   }).join('')}</div>`;
 }
 
-ACT.licJoin = async el => {
+ACT.licJoin = el => {
   const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
   s.signups = s.signups || [];
-  const i = s.signups.indexOf(ME.id);
-  if (i >= 0) {
-    if (!(await askConfirm(`取消報名「${esc(s.title)}」？<br>你填的報名資料也會一起刪掉。`, '取消報名'))) return;
-    s.signups.splice(i, 1);
-    if (s.reg) delete s.reg[ME.id];
-    save(); render(); return toast('已取消報名');
-  }
+  /* 報名後不讓學員自己退掉：名冊要送協會，退掉會影響場次人數與繳費，
+     由秘書統一處理。資料填錯還是可以自己改。 */
+  if (s.signups.includes(ME.id)) return toast('已經報名了。要改場次或取消請洽秘書');
   if (!licOpenTo(s, ME)) return toast(`這個場次只開放${licCoLabel(s)}報名`);
   if (licFull(s)) return toast('這個場次已經額滿');
   modal(`報名「${s.title}」`, licRegForm(s));
