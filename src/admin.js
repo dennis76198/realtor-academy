@@ -13,6 +13,24 @@ const noAccount = () => DB.users.filter(u => !u._uuid);
    下拉選單挑不到對應的值時，瀏覽器會自己顯示第一個選項 —— 畫面上看起來
    就是「全部都在第一梯」，其實是這一梯根本不存在了。 */
 const orphan = u => isStu(u) && !!u.cohort && !IX.c.get(u.cohort);
+/* 篩選後的人員清單。adPeople 與「全選」共用同一份 —— 兩邊各寫一份已經不同步過一次。 */
+function peopleList() {
+  const F = UI.adF || { co: '', role: '', q: '' };
+  let us = DB.users.slice();
+  if (F.role) us = us.filter(u => F.role === 'leader' ? isStu(u) && u.isLeader : u.role === F.role);
+  if (F.co === '__none__') us = us.filter(orphan); else if (F.co) us = us.filter(u => u.cohort === F.co);
+  if ((F.q || '').trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
+  return us.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (a.cohort || '').localeCompare(b.cohort || '') || a.id.localeCompare(b.id));
+}
+/* 有篩選或在搜尋時不分梯，直接平鋪 —— 不然收起來的梯次會讓人以為沒搜到。 */
+const peopleFlat = () => { const F = UI.adF || {}; return !!(F.co || F.role || (F.q || '').trim()); };
+/* 畫面上真的看得到的那些。收起來的梯次不算，「全選」才不會連看不到的人一起勾。 */
+function peopleVisible() {
+  const us = peopleList();
+  if (peopleFlat()) return us;
+  const open = UI.puOpen || {};
+  return us.filter(u => !isStu(u) || (orphan(u) ? open.__none : open[u.cohort]));
+}
 
 function adPeople() {
   const F = UI.adF || (UI.adF = { co: '', role: '', q: '' });
@@ -30,13 +48,12 @@ function adPeople() {
     <p class="mute" style="font-size:13px;margin:8px 0 0">建帳號會產生隨機初始密碼，建完給你一份清單可下載。<br>
       如果這些是舊的示範資料或別人已經刪掉的人，按右邊那顆清掉 —— 他們只存在這台電腦，移除不會動到雲端，其他人的電腦也不受影響。</p>
     </section>` : '';
-  let us = DB.users.slice();
-  if (F.role) us = us.filter(u => F.role === 'leader' ? isStu(u) && u.isLeader : u.role === F.role);
-  if (F.co === '__none__') us = us.filter(orphan); else if (F.co) us = us.filter(u => u.cohort === F.co);
-  if (F.q.trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
-  us.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (a.cohort || '').localeCompare(b.cohort || '') || a.id.localeCompare(b.id));
+  const us = peopleList();
+  const flat = peopleFlat();
+  // 預設只展開最新一梯，跟人事檢核的作法一致
+  if (!UI.puOpen) { const c0 = DB.cohorts.slice().sort((a, b) => b.start.localeCompare(a.start))[0]; UI.puOpen = c0 ? { [c0.id]: true } : {}; }
   UI.selU = UI.selU || new Set();
-  const selectable = us.filter(u => can(ME, 'editUser', u) && u.id !== ME.id);
+  const selectable = peopleVisible().filter(u => can(ME, 'editUser', u) && u.id !== ME.id);
   const selN = selectable.filter(u => UI.selU.has(u.id)).length;
   const dupes = (() => { const seen = new Set(), d = new Set(); DB.users.forEach(u => { if (seen.has(u.id)) d.add(u.id); seen.add(u.id); }); return d; })();
   const selBar = (selN || dupes.size) ? `<div class="row" style="gap:8px;align-items:center;margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)">
@@ -60,9 +77,24 @@ function adPeople() {
    <div class="row" style="margin-bottom:12px"><select id="adCo" data-chg="adF" data-k="co" aria-label="梯次">${opt('', '全部梯次', F.co)}${DB.cohorts.map(c => opt(c.id, c.name, F.co)).join('')}${DB.users.some(orphan) ? opt('__none__', `⚠ 梯次已不存在（${DB.users.filter(orphan).length} 人）`, F.co) : ''}</select>
     <select id="adRole" data-chg="adF" data-k="role" aria-label="身分">${opt('', '全部身分', F.role)}${ROLE_ORDER.map(r => opt(r, ROLES[r].n, F.role)).join('')}${opt('leader', '組長', F.role)}</select>
     <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
-   <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
+   <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人${flat ? '' : '，學員依梯次收合，點梯次名稱展開'}。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
    ${selBar}
-   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th class="nw">姓名 <small class="mute" style="font-weight:400">點了可改</small></th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${us.map(row).join('')}</tbody></table></div>`;
+   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th class="nw">姓名 <small class="mute" style="font-weight:400">點了可改</small></th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${(() => {
+    if (flat) return us.map(row).join('') || `<tr><td colspan="8" class="mute">沒有符合的人</td></tr>`;
+    const fold = (key, label, list) => {
+      const open = !!UI.puOpen[key], nl = list.filter(u => u.isLeader).length;
+      return `<tr class="grp"><td></td><td colspan="7"><button class="exp" data-act="puOpen" data-k="${esc(key)}" aria-expanded="${open}">${open ? '−' : '+'} ${label}</button><span class="mute" style="font-size:13px"> ${list.length} 人${nl ? `・${nl} 組` : ''}</span></td></tr>`
+        + (open ? list.map(row).join('') : '');
+    };
+    let out = us.filter(u => !isStu(u)).map(row).join('');
+    DB.cohorts.slice().sort((a, b) => b.start.localeCompare(a.start)).forEach(c => {
+      const list = us.filter(u => isStu(u) && u.cohort === c.id);
+      if (list.length) out += fold(c.id, `<b>${esc(c.name)}</b>`, list);
+    });
+    const lost = us.filter(orphan);
+    if (lost.length) out += fold('__none', '<b class="t-hot">⚠ 梯次已不存在</b>', lost);
+    return out || `<tr><td colspan="8" class="mute">還沒有人員</td></tr>`;
+  })()}</tbody></table></div>`;
 }
 CHG.adF = el => { UI.adF[el.dataset.k] = el.value; render(); };
 let adT = 0;
@@ -330,13 +362,10 @@ CHG.uName = el => {
 
 /* ---- 批次選取與移除 ---- */
 CHG.selUser = el => { const id = el.dataset.id; UI.selU = UI.selU || new Set(); el.checked ? UI.selU.add(id) : UI.selU.delete(id); rerender(); };
+ACT.puOpen = el => { const k = el.dataset.k; UI.puOpen[k] = !UI.puOpen[k]; render(); };
 CHG.selAll = el => {
   UI.selU = UI.selU || new Set();
-  const F = UI.adF || {};
-  let us = DB.users.slice();
-  if (F.role === 'leader') us = us.filter(u => u.isLeader); else if (F.role) us = us.filter(u => u.role === F.role);
-  if (F.co === '__none__') us = us.filter(orphan); else if (F.co) us = us.filter(u => u.cohort === F.co);
-  if ((F.q || '').trim()) us = us.filter(u => u.name.includes(F.q.trim()) || u.id.toUpperCase().includes(F.q.trim().toUpperCase()));
+  const us = peopleVisible();
   us.filter(u => can(ME, 'editUser', u) && u.id !== ME.id).forEach(u => el.checked ? UI.selU.add(u.id) : UI.selU.delete(u.id));
   render();
 };
