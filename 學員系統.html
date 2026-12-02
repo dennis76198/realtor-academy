@@ -3464,13 +3464,20 @@ const HR_ITEMS = [
   ['form', '人事資料填寫'],
   ['contract', '承攬合約書簽名'],
   ['idcard', '身分證正反'],
-  ['cert', '營業員證書'],
-  ['licence', '有營業員證'],
+  ['licence', '已有營業員證'],
+  ['cert', '已繳交營業員證書'],
   ['ctbc', '中信開通'],
   ['hai', 'HAI'],
 ];
 
 const hrOf = u => (u.hr || (u.hr = {}));
+/* 表格的欄位順序。營業員課程不是勾選項目，是報名狀態，但位置要夾在
+   「已繳交營業員證書」與「中信開通」之間，所以這裡統一決定順序。 */
+const HR_COLS = () => {
+  const out = [];
+  HR_ITEMS.forEach(it => { out.push({ k: it[0], lb: it[1] }); if (it[0] === 'cert') out.push({ lic: true, lb: '營業員課程' }); });
+  return out;
+};
 const hrDone = u => HR_ITEMS.filter(([k]) => hrOf(u)[k]).length;
 /* 已經拿到證的人不需要再上課，催件名單與「未報課」人數都要跳過他們 */
 const licNeeded = u => !hrOf(u).licence && !licOf(u.id);
@@ -3506,19 +3513,22 @@ function adHr() {
       const rows = st.map((u, i) => `<tr>
         <td class="num mute">${i + 1}</td>
         <td class="nw"><b>${esc(u.name)}</b><small class="mute"> ${esc(u.id)}</small></td>
-        ${HR_ITEMS.map(([k, lb]) => `<td class="hr-cell"><label class="hr-box"><input type="checkbox" id="hr-${esc(u.id)}-${k}" data-chg="hrTick" data-u="${esc(u.id)}" data-k="${k}"${hrOf(u)[k] ? ' checked' : ''} aria-label="${esc(u.name)}：${esc(lb)}"><span></span></label></td>`).join('')}
-        <td class="nw" style="font-size:13px">${(() => { const g = licOf(u.id); if (g) return `<span class="t-ok">${esc(licDaysShort(g))}</span><br><span class="mute">${esc(g.title)}</span>`; return hrOf(u).licence ? '<span class="t-ok">已有證照</span>' : '<span class="mute">未報名</span>'; })()}</td>
+        ${HR_COLS().map(c => c.lic
+    ? `<td class="nw" style="font-size:13px">${(() => { const g = licOf(u.id); if (g) return `<span class="t-ok">${esc(licDaysShort(g))}</span><br><span class="mute">${esc(g.title)}</span>`; return hrOf(u).licence ? '<span class="t-ok">已有證照</span>' : '<span class="mute">未報名</span>'; })()}</td>`
+    : `<td class="hr-cell"><label class="hr-box"><input type="checkbox" id="hr-${esc(u.id)}-${c.k}" data-chg="hrTick" data-u="${esc(u.id)}" data-k="${c.k}"${hrOf(u)[c.k] ? ' checked' : ''} aria-label="${esc(u.name)}：${esc(c.lb)}"><span></span></label></td>`).join('')}
         <td class="num ${hrDone(u) === HR_ITEMS.length ? 't-ok' : 'mute'}">${hrDone(u)}/${HR_ITEMS.length}</td>
       </tr>`).join('');
 
-      const colDone = HR_ITEMS.map(([k]) => st.filter(u => hrOf(u)[k]).length);
+      const colDone = {}; HR_ITEMS.forEach(([k]) => { colDone[k] = st.filter(u => hrOf(u)[k]).length; });
       const licNo = st.filter(licNeeded).length;
 
       return `<section class="card hr-card">${head}
         <div class="scroll" style="margin-top:10px"><table class="tbl mid hr-tbl">
-          <thead><tr><th class="num">#</th><th>姓名</th>${HR_ITEMS.map(([, lb]) => `<th class="hr-cell">${esc(lb)}</th>`).join('')}<th class="nw">營業員課程</th><th class="num">完成</th></tr></thead>
+          <thead><tr><th class="num">#</th><th>姓名</th>${HR_COLS().map(c => `<th class="${c.lic ? 'nw' : 'hr-cell'}">${esc(c.lb)}</th>`).join('')}<th class="num">完成</th></tr></thead>
           <tbody>${rows}</tbody>
-          <tfoot><tr><td></td><td class="mute">已繳人數</td>${colDone.map(n => `<td class="hr-cell ${n === st.length ? 't-ok' : 'mute'}">${n}</td>`).join('')}<td class="nw ${licNo === 0 ? 't-ok' : 'mute'}" style="font-size:13px">${licNo ? `還有 ${licNo} 人要報名` : '都不用再報名'}</td><td></td></tr></tfoot>
+          <tfoot><tr><td></td><td class="mute">已繳人數</td>${HR_COLS().map(c => c.lic
+    ? `<td class="nw ${licNo === 0 ? 't-ok' : 'mute'}" style="font-size:13px">${licNo ? `還有 ${licNo} 人要報名` : '都不用再報名'}</td>`
+    : `<td class="hr-cell ${colDone[c.k] === st.length ? 't-ok' : 'mute'}">${colDone[c.k]}</td>`).join('')}<td></td></tr></tfoot>
         </table></div>
         <div class="row" style="margin-top:10px;gap:8px">
           <button class="btn sm ghost" data-act="hrAll" data-co="${c.id}">整梯全部勾選</button>
