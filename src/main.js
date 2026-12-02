@@ -51,6 +51,15 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (!SB.ready()) return;
   try {
     const p = await AUTH.restore();
-    if (p) { loginLive(p); }
+    if (p) { loginLive(p); return; }
+    /* 接不回來，但本機記著的是一個雲端帳號（有 _uuid）—— 那不是示範帳號，
+       是登入過期了。繼續讓他留在畫面裡最危險：看到的是舊快取，改的東西
+       只會留在這台電腦，而且什麼提示都沒有。直接請他重新登入。 */
+    if (ME && ME._uuid) {
+      ME = null;
+      try { localStorage.removeItem(KEY + '-me'); } catch (x) { /* */ }
+      location.hash = ''; render();
+      toast('登入已過期，請重新登入');
+    }
   } catch (e) { /* 連不上雲端就維持本機模式 */ }
 });

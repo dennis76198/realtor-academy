@@ -1759,7 +1759,9 @@ function shell(inner, r) {
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
     <div class="proto">${MODE === 'live'
       ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>全部資料已全院共用：人員、梯次、案件、客戶、排班、貼文、課程教材與檔案、人事檢核、營業員課程。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
-      : '原型示範版：資料為範例，只存在這台瀏覽器。'}</div></nav>
+      : (ME._uuid
+        ? `<span class="t-hot">⚠ 沒有連上雲端</span><br><small>現在顯示的是這台電腦上的舊資料，在這裡做的修改<b>不會同步給其他人</b>。請重新整理或重新登入。</small>`
+        : '原型示範版：資料為範例，只存在這台瀏覽器。')}</div></nav>
     <main id="main">${inner}</main></div>`;
 }
 let lastRoute = '';
@@ -4034,7 +4036,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (!SB.ready()) return;
   try {
     const p = await AUTH.restore();
-    if (p) { loginLive(p); }
+    if (p) { loginLive(p); return; }
+    /* 接不回來，但本機記著的是一個雲端帳號（有 _uuid）—— 那不是示範帳號，
+       是登入過期了。繼續讓他留在畫面裡最危險：看到的是舊快取，改的東西
+       只會留在這台電腦，而且什麼提示都沒有。直接請他重新登入。 */
+    if (ME && ME._uuid) {
+      ME = null;
+      try { localStorage.removeItem(KEY + '-me'); } catch (x) { /* */ }
+      location.hash = ''; render();
+      toast('登入已過期，請重新登入');
+    }
   } catch (e) { /* 連不上雲端就維持本機模式 */ }
 });
 
