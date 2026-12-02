@@ -185,10 +185,15 @@ ACT.licDay = el => { const d = el.dataset.d, i = UI.licSel.indexOf(d); i >= 0 ? 
 ACT.licMon = el => { const [y, m] = UI.licMon.split('-').map(Number); UI.licMon = monthKey(new Date(y, m - 1 + Number(el.dataset.v), 1)); licCalDraw(); };
 ACT.licClr = () => { UI.licSel = []; licCalDraw(); };
 
+/* 一場什麼時候算結束：有排考試就以考試那天為準，沒排就看最後一堂課。
+   考試通常在課後一兩週，用上課日判斷會太早把還在等考試的場次收起來。 */
+const licEndS = s => s.examDate || (licDates(s).pop() || s.date || '');
+const licOver = s => { const e = licEndS(s); return !!e && e < TODAY_S; };
+
 /* 後台 → 營業員課程（秘書開場次、看報名名單） */
 function adLic() {
   const ss = licSorted();
-  const rows = ss.map(s => {
+  const row = s => {
     const n = (s.signups || []).length;
     return `<tr>
       <td class="nw"><b>${esc(s.title)}</b>${s.place ? `<small class="mute"><br>${esc(s.place)}</small>` : ''}<small class="mute"><br>${esc(licCoLabel(s))}</small></td>
@@ -197,9 +202,27 @@ function adLic() {
       <td style="font-size:14px">${n ? (s.signups).map(id => licRegOf(s, id) ? esc(uName(id)) : `<span class="t-hot" title="還沒填報名資料">${esc(uName(id))}⚠</span>`).join('、') : '<span class="mute">還沒有人報名</span>'}</td>
       <td class="nw">${n ? `<button class="btn sm" data-act="licRegs" data-id="${s.id}">報名資料</button>` : ''}<button class="btn sm ghost" data-act="licEdit" data-id="${s.id}">編輯</button><button class="btn sm ghost danger" data-act="licDel" data-id="${s.id}">刪除</button></td>
     </tr>`;
-  }).join('');
+  };
 
-  return `<p class="mute" style="font-size:14px;margin-bottom:12px">開出營業員證照課的場次，學員會在「課程教材 → 營業員課程」看到並自己報名。</p>
+  /* 考完的場次收進月份子夾，預設收起來 —— 一年下來會累積幾十場，
+     全部攤在同一張表上會把正在進行的那幾場淹掉。 */
+  const live = ss.filter(x => !licOver(x));
+  const over = ss.filter(licOver).sort((a, b) => licEndS(b).localeCompare(licEndS(a)));
+  const mons = [];
+  over.forEach(x => {
+    const m = licEndS(x).slice(0, 7);
+    const last = mons[mons.length - 1];
+    if (last && last.m === m) last.list.push(x); else mons.push({ m, list: [x] });
+  });
+
+  const rows = live.map(row).join('')
+    + mons.map(({ m, list }) => {
+      const k = 'lm' + m, open = !!UI.open[k];
+      return `<tr class="grp"><td colspan="5"><button class="exp" data-act="rowOpen" data-k="${k}" aria-expanded="${open}">${open ? '−' : '+'} ${esc(mLabel(m))}</button><span class="mute" style="font-size:13px"> 已結束 ${list.length} 場・報名 ${list.reduce((a, x) => a + (x.signups || []).length, 0)} 人次</span></td></tr>`
+        + (open ? list.map(row).join('') : '');
+    }).join('');
+
+  return `<p class="mute" style="font-size:14px;margin-bottom:12px">開出營業員證照課的場次，學員會在「課程教材 → 營業員課程」看到並自己報名。${over.length ? `<br>考試日期已經過的場次會收進下面的月份裡，點開還是看得到報名資料。` : ''}</p>
    <section class="card"><div class="scroll"><table class="tbl mid">
      <thead><tr><th>場次</th><th>時間</th><th class="num">報名</th><th>報名者</th><th></th></tr></thead>
      <tbody>${rows || '<tr><td colspan="5" class="mute">還沒有場次</td></tr>'}</tbody></table></div>
@@ -314,8 +337,8 @@ ACT.licCopyAll = () => {
 
 /* 學員端：課程教材 → 營業員課程 */
 function vLic() {
-  const ss = licSorted();
-  const stu = isStu(ME);                       // 幹部是開課的人，不報名，只看名單
+  const stu = isStu(ME);
+  const ss = stu ? licSorted().filter(s => !licOver(s) || (s.signups || []).includes(ME.id)) : licSorted();                       // 幹部是開課的人，不報名，只看名單
   const mine = ss.filter(s => (s.signups || []).includes(ME.id));
   if (!ss.length) return `<p class="mute">${stu ? '秘書還沒開放營業員課程的報名場次。' : '還沒有場次。到「後台管理 → 營業員課程」新增。'}</p>`;
   if (!stu) return `<p class="mute" style="font-size:14px;margin-bottom:12px">以下是學員看到的報名狀況。要新增或修改場次請到「後台管理 → 營業員課程」。</p>
@@ -332,6 +355,7 @@ function vLic() {
     const on = (s.signups || []).includes(ME.id);
     const n = (s.signups || []).length;
     const okCo = licOpenTo(s, ME);
+    const over = licOver(s);
     const full = licFull(s) && !on;
     return `<section class="card${on ? ' lic-on' : ''}">
       <div class="row" style="justify-content:space-between;align-items:start">
@@ -339,13 +363,13 @@ function vLic() {
           <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}<br>${esc(licCoLabel(s))}</div>
           <div style="font-size:14px;margin-top:6px">考試 ${licExam(s) ? `<b>${esc(licExam(s))}</b>` : '<span class="mute">日期未定</span>'}</div>
           ${s.note ? `<div style="font-size:14px;margin-top:6px">${esc(s.note)}</div>` : ''}</div>
-        ${on ? '<span class="tag ok">已報名</span>' : !okCo ? '<span class="tag">非本梯場次</span>' : full ? '<span class="tag">額滿</span>' : ''}
+        ${over ? '<span class="tag">已結束</span>' : on ? '<span class="tag ok">已報名</span>' : !okCo ? '<span class="tag">非本梯場次</span>' : full ? '<span class="tag">額滿</span>' : ''}
       </div>
       <div class="row" style="margin-top:12px;justify-content:space-between">
         <span class="mute" style="font-size:14px">已報名 ${n}${s.cap > 0 ? ` / ${s.cap}` : ' 人'}</span>
         <span class="row" style="gap:6px">${on
-      ? `<span class="mute" style="font-size:13px">要取消請洽秘書</span><button class="btn sm" data-act="licRegEdit" data-id="${s.id}">修改我的資料</button>`
-      : `<button class="btn sm pri" data-act="licJoin" data-id="${s.id}"${(full || !okCo) ? ' disabled' : ''}>${!okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button>`}</span>
+      ? `<span class="mute" style="font-size:13px">${over ? '這一場已經結束' : '要取消請洽秘書'}</span>${over ? '' : `<button class="btn sm" data-act="licRegEdit" data-id="${s.id}">修改我的資料</button>`}`
+      : `<button class="btn sm pri" data-act="licJoin" data-id="${s.id}"${(full || !okCo || over) ? ' disabled' : ''}>${over ? '已結束' : !okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button>`}</span>
       </div></section>`;
   }).join('')}</div>`;
 }
@@ -356,6 +380,7 @@ ACT.licJoin = el => {
   /* 報名後不讓學員自己退掉：名冊要送協會，退掉會影響場次人數與繳費，
      由秘書統一處理。資料填錯還是可以自己改。 */
   if (s.signups.includes(ME.id)) return toast('已經報名了。要改場次或取消請洽秘書');
+  if (licOver(s)) return toast('這一場已經結束了');
   if (!licOpenTo(s, ME)) return toast(`這個場次只開放${licCoLabel(s)}報名`);
   if (licFull(s)) return toast('這個場次已經額滿');
   modal(`報名「${s.title}」`, licRegForm(s));
@@ -412,7 +437,7 @@ FORMS.licReg = f => {
 /* 獨立一頁，學員從左側欄直接進得來 —— 原本藏在「課程教材」的分頁裡太難找。 */
 V.lic = () => {
   const stu = isStu(ME);
-  const n = DB.lic.length;
+  const n = stu ? DB.lic.filter(s => !licOver(s) || (s.signups || []).includes(ME.id)).length : DB.lic.length;
   const mine = stu ? DB.lic.filter(s => (s.signups || []).includes(ME.id)).length : 0;
   const sub = stu
     ? (n ? (mine ? `已報名 ${mine} 個場次。選錯可以取消再重選。` : `共 ${n} 個場次，挑一個方便的時段報名。`) : '秘書還沒開放報名。')
