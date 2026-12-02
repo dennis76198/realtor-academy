@@ -25,8 +25,11 @@ function adPeople() {
     </p>
     <div class="row" style="gap:8px;align-items:center">
       <button class="btn pri" data-act="mkAccounts">替這 ${pend.length} 位建立登入帳號</button>
-      <span class="mute" style="font-size:13px">會產生隨機初始密碼，建完給你一份清單可下載。</span>
-    </div></section>` : '';
+      <button class="btn ghost danger" data-act="delPend">這些人不該在這裡，全部移除</button>
+    </div>
+    <p class="mute" style="font-size:13px;margin:8px 0 0">建帳號會產生隨機初始密碼，建完給你一份清單可下載。<br>
+      如果這些是舊的示範資料或別人已經刪掉的人，按右邊那顆清掉 —— 他們只存在這台電腦，移除不會動到雲端，其他人的電腦也不受影響。</p>
+    </section>` : '';
   let us = DB.users.slice();
   if (F.role) us = us.filter(u => F.role === 'leader' ? isStu(u) && u.isLeader : u.role === F.role);
   if (F.co === '__none__') us = us.filter(orphan); else if (F.co) us = us.filter(u => u.cohort === F.co);
@@ -237,6 +240,20 @@ ACT.delCo = async el => {
   DB.cohorts = DB.cohorts.filter(x => x.id !== c.id);
   delete DB.groupPlan[c.id];
   save(); render(); toast(`已刪除「${c.name}」`);
+};
+
+ACT.delPend = async () => {
+  const pend = noAccount().filter(u => u.id !== ME.id);
+  if (!pend.length) return toast('沒有這樣的人');
+  const names = pend.slice(0, 8).map(u => u.name).join('、');
+  if (!(await askConfirm(`移除這 <b>${pend.length}</b> 位只存在這台電腦的人？<br><span class="mute">${esc(names)}${pend.length > 8 ? ` …等 ${pend.length} 位` : ''}</span><br><br>他們沒有雲端帳號，移除<b>只影響這台電腦</b>，不會動到雲端，也不會影響其他人看到的名單。`, '全部移除'))) return;
+  const set = new Set(pend.map(u => u.id));
+  pend.filter(u => u.isLeader).forEach(dropLeader);
+  DB.users = DB.users.filter(u => !set.has(u.id));
+  DB.listings = DB.listings.filter(l => !set.has(l.uid));
+  DB.shifts = DB.shifts.filter(x => !set.has(x.uid));
+  UI.selU = new Set();
+  save(); render(); toast(`已移除 ${pend.length} 位`);
 };
 
 ACT.clearAll = async () => {
