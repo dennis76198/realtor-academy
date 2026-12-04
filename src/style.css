@@ -516,3 +516,8 @@ a.lname{color:var(--slate)}
 .lcal-d.today{font-weight:700;color:var(--red)}
 .lcal-d.on{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
 .lcal-d:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+
+/* 助教的唯讀後台。inert 已經擋掉互動，這裡只負責讓人看得出來不能改。 */
+.robar{margin:4px 0 12px;padding:8px 12px;border:1px solid var(--line);border-left:3px solid var(--red);border-radius:8px;background:var(--panel);font-size:14px}
+.roBody{opacity:.78}
+.roBody button,.roBody select,.roBody input,.roBody textarea,.roBody a{cursor:not-allowed}

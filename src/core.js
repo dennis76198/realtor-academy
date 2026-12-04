@@ -67,6 +67,9 @@ function can(u, act, arg) {
   const r = u.role, boss = r === 'dean' || r === 'secretary';
   switch (act) {
     case 'admin': return boss;
+    /* 助教要看得到梯次、分組、人事檢核與報名狀況才幫得上忙，但不該改到
+       人員角色與梯次設定。進得去、改不了 —— 寫入那關在 can('admin')。 */
+    case 'adminView': return boss || r === 'ta';
     case 'post': return boss || r === arg;
     case 'editPost': return boss || (arg && arg.by === u.id);
     case 'review': return boss || r === 'ta';
@@ -99,6 +102,7 @@ const PERM_TABLE = [
   ['記錄出席', [1, 1, 1, 0, 0, 0, 0]],
   ['看課程、下載講義、開啟連結', [1, 1, 1, 1, 1, 1, 1]],
   ['新增課程、上傳圖檔與 PDF、新增連結', [1, 1, 0, 0, 0, 0, 0]],
+  ['檢視後台管理（助教只能看，不能修改）', [1, 1, 1, 0, 0, 0, 0]],
   ['人員角色、組長、梯次與各梯小組名稱設定', [1, 1, 0, 0, 0, 0, 0]],
   ['用 Excel 匯入名單、自動建檔', [1, 1, 0, 0, 0, 0, 0]],
   ['設定院長身分', [1, 0, 0, 0, 0, 0, 0]]

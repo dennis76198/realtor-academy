@@ -1,8 +1,17 @@
 /* ========== 啟動與事件 ========== */
+/* 唯讀區塊（助教的後台）靠 inert 擋互動，但那是瀏覽器支援度的問題，
+   舊版沒有 inert 就等於沒擋。事件這一層再攔一次，不依賴瀏覽器。 */
+function readOnlyBlocked(el) {
+  if (!el.closest || !el.closest('.roBody')) return false;
+  toast('唯讀檢視：這一頁只能看，要修改請找院長或秘書');
+  return true;
+}
+
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (UI.menu && !e.target.closest('.menu') && !e.target.closest('.me-btn')) { UI.menu = false; if (!a) { render(); return; } }
   if (!a || a.disabled) return;
+  if (readOnlyBlocked(a)) return;
   const f = ACT[a.dataset.act]; if (!f) return;
   if (a.tagName === 'A' && a.getAttribute('href') === '#courses') e.preventDefault();
   /* 動作丟出例外時，原本會整個靜悄悄什麼都沒發生 —— 使用者只看到「按了沒反應」，
@@ -28,7 +37,11 @@ function showActErr(err) {
 let LAST_ERR = '';
 ACT.copyErr = () => copyText(LAST_ERR || '(沒有錯誤訊息)');
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
-document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-chg]');
+  if (!el || readOnlyBlocked(el)) return;
+  if (CHG[el.dataset.chg]) CHG[el.dataset.chg](el);
+});
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#ov')) closeModal(); else if (UI.drawer) { UI.drawer = null; render(); } else if (UI.menu) { UI.menu = false; render(); } } });
 window.addEventListener('hashchange', () => { UI.menu = false; closeModal(); render(); const f = UI.after; UI.after = null; f && f(); });

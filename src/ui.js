@@ -108,7 +108,7 @@ const NAV = [
   ['board', '排班總表', () => true],
   ['courses', '課程教材', () => true],
   ['lic', '營業員課程', () => true],
-  ['admin', '後台管理', u => can(u, 'admin')],
+  ['admin', '後台管理', u => can(u, 'adminView')],
   ['me', '我的資料', () => true]
 ];
 function route() { const r = (location.hash || '').slice(1); if (FOLDER_RE.test(r) && (!r.endsWith('-src') || ZONES.find(z => z.k === r.split('-')[1]).src)) return r; return NAV.find(n => n[0] === r && n[2](ME)) ? r : 'home'; }

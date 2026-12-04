@@ -531,6 +531,11 @@ a.lname{color:var(--slate)}
 .lcal-d.on{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
 .lcal-d:focus-visible{outline:2px solid var(--red);outline-offset:1px}
 
+/* 助教的唯讀後台。inert 已經擋掉互動，這裡只負責讓人看得出來不能改。 */
+.robar{margin:4px 0 12px;padding:8px 12px;border:1px solid var(--line);border-left:3px solid var(--red);border-radius:8px;background:var(--panel);font-size:14px}
+.roBody{opacity:.78}
+.roBody button,.roBody select,.roBody input,.roBody textarea,.roBody a{cursor:not-allowed}
+
 </style>
 </head>
 <body>
@@ -1319,6 +1324,9 @@ function can(u, act, arg) {
   const r = u.role, boss = r === 'dean' || r === 'secretary';
   switch (act) {
     case 'admin': return boss;
+    /* 助教要看得到梯次、分組、人事檢核與報名狀況才幫得上忙，但不該改到
+       人員角色與梯次設定。進得去、改不了 —— 寫入那關在 can('admin')。 */
+    case 'adminView': return boss || r === 'ta';
     case 'post': return boss || r === arg;
     case 'editPost': return boss || (arg && arg.by === u.id);
     case 'review': return boss || r === 'ta';
@@ -1351,6 +1359,7 @@ const PERM_TABLE = [
   ['記錄出席', [1, 1, 1, 0, 0, 0, 0]],
   ['看課程、下載講義、開啟連結', [1, 1, 1, 1, 1, 1, 1]],
   ['新增課程、上傳圖檔與 PDF、新增連結', [1, 1, 0, 0, 0, 0, 0]],
+  ['檢視後台管理（助教只能看，不能修改）', [1, 1, 1, 0, 0, 0, 0]],
   ['人員角色、組長、梯次與各梯小組名稱設定', [1, 1, 0, 0, 0, 0, 0]],
   ['用 Excel 匯入名單、自動建檔', [1, 1, 0, 0, 0, 0, 0]],
   ['設定院長身分', [1, 0, 0, 0, 0, 0, 0]]
@@ -1737,7 +1746,7 @@ const NAV = [
   ['board', '排班總表', () => true],
   ['courses', '課程教材', () => true],
   ['lic', '營業員課程', () => true],
-  ['admin', '後台管理', u => can(u, 'admin')],
+  ['admin', '後台管理', u => can(u, 'adminView')],
   ['me', '我的資料', () => true]
 ];
 function route() { const r = (location.hash || '').slice(1); if (FOLDER_RE.test(r) && (!r.endsWith('-src') || ZONES.find(z => z.k === r.split('-')[1]).src)) return r; return NAV.find(n => n[0] === r && n[2](ME)) ? r : 'home'; }
@@ -2876,11 +2885,18 @@ FORMS.course = f => {
 
 /* ========== 後台管理 ========== */
 V.admin = () => {
+  const ro = !can(ME, 'admin');          // 助教：看得到，改不了
   const tab = UI.adTab || 'people';
-  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['hr', '人事檢核'], ['lic', '營業員課程'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']];
-  return ph('後台管理', '設定人員身分、組長、梯次與排班規則。院長與秘書可以使用。')
+  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['hr', '人事檢核'], ['lic', '營業員課程'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']]
+    .filter(([k]) => !(ro && k === 'data'));   // 清空／重設示範資料不給唯讀的人看到
+  const body = ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, perm: adPerm, data: adData }[tab] || adPeople)();
+  return ph('後台管理', ro
+    ? '可以查看梯次、分組、人事檢核與報名狀況。修改要請院長或秘書處理。'
+    : '設定人員身分、組長、梯次與排班規則。院長與秘書可以使用。')
     + `<div class="tabs" role="tablist">${T.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="adTab" data-v="${k}">${l}</button>`).join('')}</div>`
-    + ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, perm: adPerm, data: adData }[tab])();
+    /* inert 讓整個子樹不能點、不能用鍵盤聚焦 —— 比逐個控制項加 disabled 可靠，
+       之後新增欄位也不會漏掉。真正的防線還是資料庫：助教對人員與梯次沒有寫入權。 */
+    + (ro ? `<div class="robar">🔒 唯讀檢視 —— 這一頁的內容助教只能看，要修改請找院長或秘書。</div><div class="roBody" inert>${body}</div>` : body);
 };
 ACT.adTab = el => { UI.adTab = el.dataset.v; render(); };
 /* 只存在本機、還沒有 Supabase 登入帳號的人 */
@@ -4045,10 +4061,19 @@ async function demoFile(f, c) {
 }
 
 /* ========== 啟動與事件 ========== */
+/* 唯讀區塊（助教的後台）靠 inert 擋互動，但那是瀏覽器支援度的問題，
+   舊版沒有 inert 就等於沒擋。事件這一層再攔一次，不依賴瀏覽器。 */
+function readOnlyBlocked(el) {
+  if (!el.closest || !el.closest('.roBody')) return false;
+  toast('唯讀檢視：這一頁只能看，要修改請找院長或秘書');
+  return true;
+}
+
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
   if (UI.menu && !e.target.closest('.menu') && !e.target.closest('.me-btn')) { UI.menu = false; if (!a) { render(); return; } }
   if (!a || a.disabled) return;
+  if (readOnlyBlocked(a)) return;
   const f = ACT[a.dataset.act]; if (!f) return;
   if (a.tagName === 'A' && a.getAttribute('href') === '#courses') e.preventDefault();
   /* 動作丟出例外時，原本會整個靜悄悄什麼都沒發生 —— 使用者只看到「按了沒反應」，
@@ -4074,7 +4099,11 @@ function showActErr(err) {
 let LAST_ERR = '';
 ACT.copyErr = () => copyText(LAST_ERR || '(沒有錯誤訊息)');
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
-document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el); });
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-chg]');
+  if (!el || readOnlyBlocked(el)) return;
+  if (CHG[el.dataset.chg]) CHG[el.dataset.chg](el);
+});
 document.addEventListener('input', e => { const el = e.target.closest('[data-inp]'); if (el && INP[el.dataset.inp]) INP[el.dataset.inp](el); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#ov')) closeModal(); else if (UI.drawer) { UI.drawer = null; render(); } else if (UI.menu) { UI.menu = false; render(); } } });
 window.addEventListener('hashchange', () => { UI.menu = false; closeModal(); render(); const f = UI.after; UI.after = null; f && f(); });

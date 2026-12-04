@@ -1,10 +1,17 @@
 /* ========== 後台管理 ========== */
 V.admin = () => {
+  const ro = !can(ME, 'admin');          // 助教：看得到，改不了
   const tab = UI.adTab || 'people';
-  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['hr', '人事檢核'], ['lic', '營業員課程'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']];
-  return ph('後台管理', '設定人員身分、組長、梯次與排班規則。院長與秘書可以使用。')
+  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['hr', '人事檢核'], ['lic', '營業員課程'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']]
+    .filter(([k]) => !(ro && k === 'data'));   // 清空／重設示範資料不給唯讀的人看到
+  const body = ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, perm: adPerm, data: adData }[tab] || adPeople)();
+  return ph('後台管理', ro
+    ? '可以查看梯次、分組、人事檢核與報名狀況。修改要請院長或秘書處理。'
+    : '設定人員身分、組長、梯次與排班規則。院長與秘書可以使用。')
     + `<div class="tabs" role="tablist">${T.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="adTab" data-v="${k}">${l}</button>`).join('')}</div>`
-    + ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, perm: adPerm, data: adData }[tab])();
+    /* inert 讓整個子樹不能點、不能用鍵盤聚焦 —— 比逐個控制項加 disabled 可靠，
+       之後新增欄位也不會漏掉。真正的防線還是資料庫：助教對人員與梯次沒有寫入權。 */
+    + (ro ? `<div class="robar">🔒 唯讀檢視 —— 這一頁的內容助教只能看，要修改請找院長或秘書。</div><div class="roBody" inert>${body}</div>` : body);
 };
 ACT.adTab = el => { UI.adTab = el.dataset.v; render(); };
 /* 只存在本機、還沒有 Supabase 登入帳號的人 */
