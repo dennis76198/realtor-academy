@@ -5,6 +5,18 @@ function monthGrid(mk, cell) {
   return `<div class="cal">${['一', '二', '三', '四', '五', '六', '日'].map(w => `<div class="wd">${w}</div>`).join('')}${'<div class="blank"></div>'.repeat(lead)}${days.map(cell).join('')}</div>`;
 }
 const shiftOpen = () => TODAY_S <= DB.settings.shift.deadline;
+/* 院長與秘書預先劃掉的時段（公司會議、教育訓練…）。學員排不進去，
+   幹部仍可代排 —— 總會有例外，擋死反而要他們去改設定。 */
+const closedList = () => DB.settings.shift.closed || [];
+function closedHit(date, st, en) {
+  const dow = parseYmd(date).getDay();
+  return closedList().find(r => {
+    const sameDay = r.rep === 'everyday' || (r.rep === 'date' ? r.date === date : r.rep === 'w' + dow);
+    return sameDay && toMin(r.s) < toMin(en) && toMin(r.e) > toMin(st);
+  }) || null;
+}
+const closedWhen = r => r.rep === 'everyday' ? '每天' : r.rep === 'date' ? mdw(r.date) : '每週' + WD[Number(r.rep.slice(1))];
+const closedLabel = r => `${closedWhen(r)} ${hm(r.s)}–${hm(r.e)}${r.note ? `（${r.note}）` : ''}`;
 /* 院長、秘書可以改任何人的班；學員只能改自己的、開放月份、今天以後、截止前 */
 function canTouchShift(uidv, date) {
   if (can(ME, 'admin')) return true;
@@ -24,7 +36,8 @@ function shiftModal(o) {
    ${s && boss && s.uid !== ME.id ? `<p class="mute" style="font-size:14px">正在修改 <b style="color:var(--ink)">${esc(uName(s.uid))}</b> 的班。</p>` : ''}
    <div class="grid2">${whoF}
     <label class="f full">日期<select name="date" id="msD">${days.map(d => opt(d, mdw(d), date)).join('')}</select></label>
-    <div class="pres full">${S.blocks.map(b => `<button type="button" class="chip" data-act="preset" data-s="${b[0]}" data-e="${b[1]}">${hm(b[0])}–${hm(b[1])}</button>`).join('')}<button type="button" class="chip" data-act="preset" data-s="${S.from}" data-e="${S.to}">全天</button></div>
+    <div class="pres full">${S.blocks.map(b => { const x = boss ? null : closedHit(date, b[0], b[1]); return `<button type="button" class="chip" data-act="preset" data-s="${b[0]}" data-e="${b[1]}"${x ? ` disabled title="不開放：${esc(closedLabel(x))}"` : ''}>${hm(b[0])}–${hm(b[1])}</button>`; }).join('')}<button type="button" class="chip" data-act="preset" data-s="${S.from}" data-e="${S.to}">全天</button></div>
+    ${(() => { const rs = closedList().filter(r => r.rep === 'everyday' || (r.rep === 'date' ? r.date === date : r.rep === 'w' + parseYmd(date).getDay())); return rs.length ? `<p class="mute full" style="font-size:13px;margin:-4px 0 0">${mdw(date)} 不開放：${rs.map(r => esc(`${hm(r.s)}–${hm(r.e)}${r.note ? '（' + r.note + '）' : ''}`)).join('、')}</p>` : ''; })()}
     <label class="f">開始<select name="start" id="msS">${timeOpts(s ? s.start : o.start, S.from, S.to)}</select></label>
     <label class="f">結束<select name="end" id="msE">${timeOpts(s ? s.end : o.end, S.from, S.to)}</select></label>
     ${s ? '' : '<label class="ck full"><input type="checkbox" name="rep">這個月每週同一天都套用</label>'}</div>
@@ -37,7 +50,11 @@ function stuOptions(co, sel) {
 }
 CHG.msCo = el => { const u = $('#msU'); u.innerHTML = stuOptions(el.value, ''); u.focus(); };
 ACT.editShift = el => shiftModal({ id: el.dataset.id });
-ACT.addShiftAt = el => shiftModal({ date: el.dataset.d, start: el.dataset.s, end: el.dataset.e });
+ACT.addShiftAt = el => {
+  const b = closedHit(el.dataset.d, el.dataset.s, el.dataset.e);
+  if (b && !can(ME, 'admin')) return toast(`這段時間不開放排班：${closedLabel(b)}`);
+  shiftModal({ date: el.dataset.d, start: el.dataset.s, end: el.dataset.e });
+};
 ACT.preset = el => { const f = el.closest('form'); f.start.value = el.dataset.s; f.end.value = el.dataset.e; };
 ACT.delShift = async el => {
   const s = DB.shifts.find(x => x.id === el.dataset.id); if (!s) return;
@@ -51,6 +68,8 @@ FORMS.shiftEdit = f => {
   if (!who) return toast('請選擇學員');
   if (toMin(en) <= toMin(st)) return toast('結束時間要晚於開始時間');
   if (!canTouchShift(who, d)) return toast(shiftOpen() ? '只能登記開放月份、今天以後的班' : '登記已截止，需要異動請找秘書');
+  const blocked = closedHit(d, st, en);
+  if (blocked && !can(ME, 'admin')) return toast(`這段時間不開放排班：${closedLabel(blocked)}`);
   if (id) {
     const s = DB.shifts.find(x => x.id === id); if (!s) return;
     const c = clashOf(who, d, st, en, id); if (c) return toast(`和同一天已登記的 ${c.start}–${c.end} 重疊`);
@@ -60,15 +79,20 @@ FORMS.shiftEdit = f => {
   const dow = parseYmd(d).getDay();
   const dates = f.rep && f.rep.checked ? monthDays(d.slice(0, 7)).filter(x => parseYmd(x).getDay() === dow && canTouchShift(who, x)) : [d];
   if (dates.length === 1) { const c = clashOf(who, d, st, en); if (c) return toast(`和同一天已登記的 ${c.start}–${c.end} 重疊`); }
-  let add = 0, skip = 0;
-  dates.forEach(x => { if (clashOf(who, x, st, en)) { skip++; return; } DB.shifts.push({ id: uid('s'), uid: who, date: x, start: st, end: en }); add++; });
+  let add = 0, skip = 0, shut = 0;
+  dates.forEach(x => {
+    if (closedHit(x, st, en) && !can(ME, 'admin')) { shut++; return; }
+    if (clashOf(who, x, st, en)) { skip++; return; }
+    DB.shifts.push({ id: uid('s'), uid: who, date: x, start: st, end: en }); add++;
+  });
   save(); closeModal(); render();
-  toast(`已登記 ${add} 天${skip ? `，${skip} 天與已登記時段重疊而略過` : ''}`);
+  toast(`已登記 ${add} 天${skip ? `，${skip} 天重疊略過` : ''}${shut ? `，${shut} 天不開放排班` : ''}`);
 };
 
 /* ========== 排班登記（學員的月曆） ========== */
 V.shifts = () => {
   const S = DB.settings.shift;
+  const shut = closedList();
   const mk = UI.shM || S.month;
   const open = mk === S.month && shiftOpen();
   const mine = DB.shifts.filter(s => s.uid === ME.id && s.date.startsWith(mk)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
@@ -98,6 +122,8 @@ V.shifts = () => {
   }
   return ph('排班登記', `${open ? `${mLabel(S.month)}開放登記中，${mdw(S.deadline)} 截止。` : ''}你在${mLabel(mk)}登記了 ${mine.length} 段，共 ${tot} 小時。`, `<a class="btn sm" href="#board">${ico('board')}看排班大總表</a>`)
     + chips(months.map(m => [m, mLabel(m), m === S.month ? (shiftOpen() ? '開放登記' : '已截止') : '本月']), mk, 'shM')
+    /* 先把排不進去的時段講清楚，比讓人按下去才跳錯誤好 */
+    + (shut.length ? `<div class="robar" style="border-left-color:var(--hot)">🚫 <b>不開放排班的時段</b>：${shut.map(r => esc(closedLabel(r))).join('、')}</div>` : '')
     + `<div class="shl" style="margin-top:8px"><div>${monthGrid(mk, cell)}</div><div class="dayp">${panel}</div></div>`
     + `<h3 class="h3">我的${mLabel(mk)}班表 <span class="mute">${mine.length} 段・${tot} 小時</span></h3>${mine.length ? `<div class="scroll"><table class="tbl mid"><thead><tr><th>日期</th><th>時段</th><th class="num">時數</th><th></th></tr></thead><tbody>${mine.map(s => `<tr><td class="nw">${mdw(s.date)}</td><td class="nw">${s.start}–${s.end}</td><td class="num">${hrs(s)}</td><td class="nw" style="text-align:right">${slotBtns(s)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">還沒登記任何班</div>'}`;
 };

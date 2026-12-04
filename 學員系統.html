@@ -750,7 +750,7 @@ SYNC.pull = async function () {
   this._pulling = true;
   this.mark('pulling');
   try {
-    const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv] = await Promise.all([
+    const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv, se] = await Promise.all([
       c.from('cohorts').select('*'),
       c.from('groups').select('*'),
       c.from('profiles').select('*'),
@@ -770,6 +770,7 @@ SYNC.pull = async function () {
       c.from('course_assets').select('*'),
       c.from('attendance').select('*'),
       c.from('course_reviewed').select('*'),
+      c.from('settings').select('*'),
     ]);
     for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv]) {
       if (r.error) { const e = new Error(r.error.message); e.code = r.error.code; throw e; }
@@ -888,6 +889,12 @@ SYNC.pull = async function () {
       by: U2N.get(a.uploaded_by) || '', at: a.created_at
     })).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
 
+    /* 設定（排班月份、截止日、時段、不開放時段）。雲端還沒有就維持本機那份，
+       第一次由院長或秘書按儲存時推上去。 */
+    const sRow = (se.data || []).find(x => x.key === 'shift');
+    if (sRow && sRow.value) DB.settings.shift = { ...DB.settings.shift, ...sRow.value };
+    if (!DB.settings.shift.closed) DB.settings.shift.closed = [];
+
     DB.attend = {};
     at.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (DB.attend[r.course_id] ||= {})[n] = r.status; });
     DB.reviewed = {};
@@ -923,7 +930,7 @@ SYNC.pull = async function () {
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
 SYNC.snapshot = function () {
   return JSON.parse(JSON.stringify({
-    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic,
+    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings,
     listings: DB.listings, shifts: DB.shifts, posts: DB.posts,
     courses: DB.courses, library: DB.library, attend: DB.attend, reviewed: DB.reviewed
   }));
@@ -1206,6 +1213,12 @@ SYNC.push = async function () {
         uploaded_by: N2U.get(x.by) || null, created_at: x.at
       }));
       if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
+    }
+
+    /* 設定：只有院長與秘書改得動（資料庫規則也是 is_admin） */
+    if (amAdmin && JSON.stringify(prev.settings) !== JSON.stringify(now.settings)) {
+      const r = await c.from('settings').upsert({ key: 'shift', value: now.settings.shift, updated_at: new Date().toISOString() });
+      if (r.error) throw new Error('排班設定：' + r.error.message);
     }
 
     /* 出席：整表重寫，資料量小（課堂數 × 人數） */
@@ -1576,7 +1589,13 @@ function seedLibrary() {
     { id: 'lib7', kind: 'link', name: '591 房屋交易網', url: 'https://www.591.com.tw/', cat: '參考連結', by: 'S001', at: at(5), note: '發案平台之一。' }
   ];
 }
-function migrate(d) { if (!d.library) d.library = seedLibrary(); if (!d.groupPlan) d.groupPlan = {}; if (!d.lic) d.lic = []; return d; }
+function migrate(d) {
+  if (!d.library) d.library = seedLibrary();
+  if (!d.groupPlan) d.groupPlan = {};
+  if (!d.lic) d.lic = [];
+  if (d.settings && d.settings.shift && !d.settings.shift.closed) d.settings.shift.closed = [];
+  return d;
+}
 
 /* ========== 資料存取 ========== */
 const KEY = 'shizhan-proto-v1';
@@ -2440,6 +2459,18 @@ function monthGrid(mk, cell) {
   return `<div class="cal">${['一', '二', '三', '四', '五', '六', '日'].map(w => `<div class="wd">${w}</div>`).join('')}${'<div class="blank"></div>'.repeat(lead)}${days.map(cell).join('')}</div>`;
 }
 const shiftOpen = () => TODAY_S <= DB.settings.shift.deadline;
+/* 院長與秘書預先劃掉的時段（公司會議、教育訓練…）。學員排不進去，
+   幹部仍可代排 —— 總會有例外，擋死反而要他們去改設定。 */
+const closedList = () => DB.settings.shift.closed || [];
+function closedHit(date, st, en) {
+  const dow = parseYmd(date).getDay();
+  return closedList().find(r => {
+    const sameDay = r.rep === 'everyday' || (r.rep === 'date' ? r.date === date : r.rep === 'w' + dow);
+    return sameDay && toMin(r.s) < toMin(en) && toMin(r.e) > toMin(st);
+  }) || null;
+}
+const closedWhen = r => r.rep === 'everyday' ? '每天' : r.rep === 'date' ? mdw(r.date) : '每週' + WD[Number(r.rep.slice(1))];
+const closedLabel = r => `${closedWhen(r)} ${hm(r.s)}–${hm(r.e)}${r.note ? `（${r.note}）` : ''}`;
 /* 院長、秘書可以改任何人的班；學員只能改自己的、開放月份、今天以後、截止前 */
 function canTouchShift(uidv, date) {
   if (can(ME, 'admin')) return true;
@@ -2459,7 +2490,8 @@ function shiftModal(o) {
    ${s && boss && s.uid !== ME.id ? `<p class="mute" style="font-size:14px">正在修改 <b style="color:var(--ink)">${esc(uName(s.uid))}</b> 的班。</p>` : ''}
    <div class="grid2">${whoF}
     <label class="f full">日期<select name="date" id="msD">${days.map(d => opt(d, mdw(d), date)).join('')}</select></label>
-    <div class="pres full">${S.blocks.map(b => `<button type="button" class="chip" data-act="preset" data-s="${b[0]}" data-e="${b[1]}">${hm(b[0])}–${hm(b[1])}</button>`).join('')}<button type="button" class="chip" data-act="preset" data-s="${S.from}" data-e="${S.to}">全天</button></div>
+    <div class="pres full">${S.blocks.map(b => { const x = boss ? null : closedHit(date, b[0], b[1]); return `<button type="button" class="chip" data-act="preset" data-s="${b[0]}" data-e="${b[1]}"${x ? ` disabled title="不開放：${esc(closedLabel(x))}"` : ''}>${hm(b[0])}–${hm(b[1])}</button>`; }).join('')}<button type="button" class="chip" data-act="preset" data-s="${S.from}" data-e="${S.to}">全天</button></div>
+    ${(() => { const rs = closedList().filter(r => r.rep === 'everyday' || (r.rep === 'date' ? r.date === date : r.rep === 'w' + parseYmd(date).getDay())); return rs.length ? `<p class="mute full" style="font-size:13px;margin:-4px 0 0">${mdw(date)} 不開放：${rs.map(r => esc(`${hm(r.s)}–${hm(r.e)}${r.note ? '（' + r.note + '）' : ''}`)).join('、')}</p>` : ''; })()}
     <label class="f">開始<select name="start" id="msS">${timeOpts(s ? s.start : o.start, S.from, S.to)}</select></label>
     <label class="f">結束<select name="end" id="msE">${timeOpts(s ? s.end : o.end, S.from, S.to)}</select></label>
     ${s ? '' : '<label class="ck full"><input type="checkbox" name="rep">這個月每週同一天都套用</label>'}</div>
@@ -2472,7 +2504,11 @@ function stuOptions(co, sel) {
 }
 CHG.msCo = el => { const u = $('#msU'); u.innerHTML = stuOptions(el.value, ''); u.focus(); };
 ACT.editShift = el => shiftModal({ id: el.dataset.id });
-ACT.addShiftAt = el => shiftModal({ date: el.dataset.d, start: el.dataset.s, end: el.dataset.e });
+ACT.addShiftAt = el => {
+  const b = closedHit(el.dataset.d, el.dataset.s, el.dataset.e);
+  if (b && !can(ME, 'admin')) return toast(`這段時間不開放排班：${closedLabel(b)}`);
+  shiftModal({ date: el.dataset.d, start: el.dataset.s, end: el.dataset.e });
+};
 ACT.preset = el => { const f = el.closest('form'); f.start.value = el.dataset.s; f.end.value = el.dataset.e; };
 ACT.delShift = async el => {
   const s = DB.shifts.find(x => x.id === el.dataset.id); if (!s) return;
@@ -2486,6 +2522,8 @@ FORMS.shiftEdit = f => {
   if (!who) return toast('請選擇學員');
   if (toMin(en) <= toMin(st)) return toast('結束時間要晚於開始時間');
   if (!canTouchShift(who, d)) return toast(shiftOpen() ? '只能登記開放月份、今天以後的班' : '登記已截止，需要異動請找秘書');
+  const blocked = closedHit(d, st, en);
+  if (blocked && !can(ME, 'admin')) return toast(`這段時間不開放排班：${closedLabel(blocked)}`);
   if (id) {
     const s = DB.shifts.find(x => x.id === id); if (!s) return;
     const c = clashOf(who, d, st, en, id); if (c) return toast(`和同一天已登記的 ${c.start}–${c.end} 重疊`);
@@ -2495,15 +2533,20 @@ FORMS.shiftEdit = f => {
   const dow = parseYmd(d).getDay();
   const dates = f.rep && f.rep.checked ? monthDays(d.slice(0, 7)).filter(x => parseYmd(x).getDay() === dow && canTouchShift(who, x)) : [d];
   if (dates.length === 1) { const c = clashOf(who, d, st, en); if (c) return toast(`和同一天已登記的 ${c.start}–${c.end} 重疊`); }
-  let add = 0, skip = 0;
-  dates.forEach(x => { if (clashOf(who, x, st, en)) { skip++; return; } DB.shifts.push({ id: uid('s'), uid: who, date: x, start: st, end: en }); add++; });
+  let add = 0, skip = 0, shut = 0;
+  dates.forEach(x => {
+    if (closedHit(x, st, en) && !can(ME, 'admin')) { shut++; return; }
+    if (clashOf(who, x, st, en)) { skip++; return; }
+    DB.shifts.push({ id: uid('s'), uid: who, date: x, start: st, end: en }); add++;
+  });
   save(); closeModal(); render();
-  toast(`已登記 ${add} 天${skip ? `，${skip} 天與已登記時段重疊而略過` : ''}`);
+  toast(`已登記 ${add} 天${skip ? `，${skip} 天重疊略過` : ''}${shut ? `，${shut} 天不開放排班` : ''}`);
 };
 
 /* ========== 排班登記（學員的月曆） ========== */
 V.shifts = () => {
   const S = DB.settings.shift;
+  const shut = closedList();
   const mk = UI.shM || S.month;
   const open = mk === S.month && shiftOpen();
   const mine = DB.shifts.filter(s => s.uid === ME.id && s.date.startsWith(mk)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
@@ -2533,6 +2576,8 @@ V.shifts = () => {
   }
   return ph('排班登記', `${open ? `${mLabel(S.month)}開放登記中，${mdw(S.deadline)} 截止。` : ''}你在${mLabel(mk)}登記了 ${mine.length} 段，共 ${tot} 小時。`, `<a class="btn sm" href="#board">${ico('board')}看排班大總表</a>`)
     + chips(months.map(m => [m, mLabel(m), m === S.month ? (shiftOpen() ? '開放登記' : '已截止') : '本月']), mk, 'shM')
+    /* 先把排不進去的時段講清楚，比讓人按下去才跳錯誤好 */
+    + (shut.length ? `<div class="robar" style="border-left-color:var(--hot)">🚫 <b>不開放排班的時段</b>：${shut.map(r => esc(closedLabel(r))).join('、')}</div>` : '')
     + `<div class="shl" style="margin-top:8px"><div>${monthGrid(mk, cell)}</div><div class="dayp">${panel}</div></div>`
     + `<h3 class="h3">我的${mLabel(mk)}班表 <span class="mute">${mine.length} 段・${tot} 小時</span></h3>${mine.length ? `<div class="scroll"><table class="tbl mid"><thead><tr><th>日期</th><th>時段</th><th class="num">時數</th><th></th></tr></thead><tbody>${mine.map(s => `<tr><td class="nw">${mdw(s.date)}</td><td class="nw">${s.start}–${s.end}</td><td class="num">${hrs(s)}</td><td class="nw" style="text-align:right">${slotBtns(s)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">還沒登記任何班</div>'}`;
 };
@@ -3306,15 +3351,53 @@ function adShift() {
    <div><b style="font-size:14px">總表時段欄位</b><p class="mute" style="font-size:13.5px">排班大總表依這些時段分欄，學員登記時也會出現成快捷按鈕。</p>
    <div style="display:grid;gap:8px;margin-top:8px">${S.blocks.map((b, i) => `<div class="row" style="flex-wrap:nowrap"><select name="bs${i}" aria-label="時段 ${i + 1} 開始">${timeOpts(b[0], '06:00', '23:30')}</select><span>到</span><select name="be${i}" aria-label="時段 ${i + 1} 結束">${timeOpts(b[1], '06:00', '23:30')}</select><button type="button" class="btn sm ghost danger" data-act="delBlock" data-i="${i}">移除</button></div>`).join('')}</div>
    <button type="button" class="btn sm" style="margin-top:8px" data-act="addBlock">＋ 新增時段</button></div>
+
+   <div><b style="font-size:14px">不開放排班的時段</b><p class="mute" style="font-size:13.5px">公司會議、教育訓練這類固定不排班的時間先劃掉，學員就登記不進去。<br>院長與秘書不受限制，還是可以代排 —— 總會有例外。</p>
+   <div style="display:grid;gap:8px;margin-top:8px">${(S.closed || []).map((r, i) => `<div class="row" style="flex-wrap:wrap;gap:6px">
+     <select name="cr${i}" data-chg="crRep" aria-label="不開放 ${i + 1} 重複方式" style="min-width:8em">${opt('everyday', '每天', r.rep)}${WD.map((w, d) => opt('w' + d, '每週' + w, r.rep)).join('')}${opt('date', '指定日期', r.rep)}</select>
+     <input type="date" name="cd${i}" aria-label="不開放 ${i + 1} 日期" value="${esc(r.date || '')}"${r.rep === 'date' ? '' : ' disabled'} style="min-width:9em">
+     <select name="cs${i}" aria-label="不開放 ${i + 1} 開始">${timeOpts(r.s, '06:00', '23:30')}</select><span>到</span><select name="ce${i}" aria-label="不開放 ${i + 1} 結束">${timeOpts(r.e, '06:00', '23:30')}</select>
+     <input name="cn${i}" aria-label="不開放 ${i + 1} 說明" value="${esc(r.note || '')}" placeholder="原因（例如：全員會議）" style="flex:1 1 10em">
+     <button type="button" class="btn sm ghost danger" data-act="delClosed" data-i="${i}">移除</button></div>`).join('') || '<p class="mute" style="font-size:14px">目前沒有限制，學員在開放月份裡的任何時段都排得進去。</p>'}</div>
+   <button type="button" class="btn sm" style="margin-top:8px" data-act="addClosed">＋ 新增不開放時段</button></div>
+
    <div><button class="btn pri">儲存設定</button></div></form>`;
 }
+/* 選了「指定日期」才讓日期欄能填，其他重複方式關掉免得誤填 */
+CHG.crRep = el => {
+  const d = el.closest('.row')?.querySelector('input[type=date]');
+  if (!d) return;
+  d.disabled = el.value !== 'date';
+  if (!d.disabled && !d.value) { d.value = TODAY_S; d.focus(); }
+};
+function readClosed(f) {
+  return (DB.settings.shift.closed || []).map((r, i) => ({
+    rep: f['cr' + i]?.value || r.rep,
+    date: f['cd' + i]?.value || r.date || '',
+    s: f['cs' + i]?.value || r.s,
+    e: f['ce' + i]?.value || r.e,
+    note: (f['cn' + i]?.value ?? r.note ?? '').trim()
+  }));
+}
+ACT.addClosed = () => {
+  const S = DB.settings.shift, f = $('[data-form=shiftSet]');
+  S.blocks = readBlocks(f); S.closed = readClosed(f);
+  S.closed.push({ rep: 'w3', date: '', s: '09:00', e: '12:00', note: '' });
+  render();
+};
+ACT.delClosed = el => {
+  const S = DB.settings.shift, f = $('[data-form=shiftSet]');
+  S.blocks = readBlocks(f); S.closed = readClosed(f);
+  S.closed.splice(Number(el.dataset.i), 1); render();
+};
 function readBlocks(f) { const S = DB.settings.shift; return S.blocks.map((b, i) => [f['bs' + i]?.value || b[0], f['be' + i]?.value || b[1]]); }
 ACT.addBlock = () => { const S = DB.settings.shift; const f = $('[data-form=shiftSet]'); S.blocks = readBlocks(f); const last = S.blocks[S.blocks.length - 1] || ['18:00', '18:00']; S.blocks.push([last[1], fromMin(Math.min(toMin(last[1]) + 180, 23 * 60 + 30))]); render(); };
 ACT.delBlock = el => { const S = DB.settings.shift; S.blocks = readBlocks($('[data-form=shiftSet]')); if (S.blocks.length <= 1) return toast('至少保留一個時段'); S.blocks.splice(Number(el.dataset.i), 1); render(); };
 FORMS.shiftSet = f => {
   const bl = readBlocks(f).filter(b => toMin(b[1]) > toMin(b[0])).sort((a, b) => toMin(a[0]) - toMin(b[0]));
   if (!bl.length) return toast('時段的結束時間要晚於開始時間');
-  Object.assign(DB.settings.shift, { month: f.month.value, deadline: f.deadline.value, from: f.from.value, to: f.to.value, blocks: bl });
+  const cl = readClosed(f).filter(r => toMin(r.e) > toMin(r.s) && (r.rep !== 'date' || r.date));
+  Object.assign(DB.settings.shift, { month: f.month.value, deadline: f.deadline.value, from: f.from.value, to: f.to.value, blocks: bl, closed: cl });
   UI.bd = null; UI.shM = null; save(); render(); toast('排班設定已儲存');
 };
 function adPerm() {

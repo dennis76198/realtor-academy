@@ -421,15 +421,53 @@ function adShift() {
    <div><b style="font-size:14px">總表時段欄位</b><p class="mute" style="font-size:13.5px">排班大總表依這些時段分欄，學員登記時也會出現成快捷按鈕。</p>
    <div style="display:grid;gap:8px;margin-top:8px">${S.blocks.map((b, i) => `<div class="row" style="flex-wrap:nowrap"><select name="bs${i}" aria-label="時段 ${i + 1} 開始">${timeOpts(b[0], '06:00', '23:30')}</select><span>到</span><select name="be${i}" aria-label="時段 ${i + 1} 結束">${timeOpts(b[1], '06:00', '23:30')}</select><button type="button" class="btn sm ghost danger" data-act="delBlock" data-i="${i}">移除</button></div>`).join('')}</div>
    <button type="button" class="btn sm" style="margin-top:8px" data-act="addBlock">＋ 新增時段</button></div>
+
+   <div><b style="font-size:14px">不開放排班的時段</b><p class="mute" style="font-size:13.5px">公司會議、教育訓練這類固定不排班的時間先劃掉，學員就登記不進去。<br>院長與秘書不受限制，還是可以代排 —— 總會有例外。</p>
+   <div style="display:grid;gap:8px;margin-top:8px">${(S.closed || []).map((r, i) => `<div class="row" style="flex-wrap:wrap;gap:6px">
+     <select name="cr${i}" data-chg="crRep" aria-label="不開放 ${i + 1} 重複方式" style="min-width:8em">${opt('everyday', '每天', r.rep)}${WD.map((w, d) => opt('w' + d, '每週' + w, r.rep)).join('')}${opt('date', '指定日期', r.rep)}</select>
+     <input type="date" name="cd${i}" aria-label="不開放 ${i + 1} 日期" value="${esc(r.date || '')}"${r.rep === 'date' ? '' : ' disabled'} style="min-width:9em">
+     <select name="cs${i}" aria-label="不開放 ${i + 1} 開始">${timeOpts(r.s, '06:00', '23:30')}</select><span>到</span><select name="ce${i}" aria-label="不開放 ${i + 1} 結束">${timeOpts(r.e, '06:00', '23:30')}</select>
+     <input name="cn${i}" aria-label="不開放 ${i + 1} 說明" value="${esc(r.note || '')}" placeholder="原因（例如：全員會議）" style="flex:1 1 10em">
+     <button type="button" class="btn sm ghost danger" data-act="delClosed" data-i="${i}">移除</button></div>`).join('') || '<p class="mute" style="font-size:14px">目前沒有限制，學員在開放月份裡的任何時段都排得進去。</p>'}</div>
+   <button type="button" class="btn sm" style="margin-top:8px" data-act="addClosed">＋ 新增不開放時段</button></div>
+
    <div><button class="btn pri">儲存設定</button></div></form>`;
 }
+/* 選了「指定日期」才讓日期欄能填，其他重複方式關掉免得誤填 */
+CHG.crRep = el => {
+  const d = el.closest('.row')?.querySelector('input[type=date]');
+  if (!d) return;
+  d.disabled = el.value !== 'date';
+  if (!d.disabled && !d.value) { d.value = TODAY_S; d.focus(); }
+};
+function readClosed(f) {
+  return (DB.settings.shift.closed || []).map((r, i) => ({
+    rep: f['cr' + i]?.value || r.rep,
+    date: f['cd' + i]?.value || r.date || '',
+    s: f['cs' + i]?.value || r.s,
+    e: f['ce' + i]?.value || r.e,
+    note: (f['cn' + i]?.value ?? r.note ?? '').trim()
+  }));
+}
+ACT.addClosed = () => {
+  const S = DB.settings.shift, f = $('[data-form=shiftSet]');
+  S.blocks = readBlocks(f); S.closed = readClosed(f);
+  S.closed.push({ rep: 'w3', date: '', s: '09:00', e: '12:00', note: '' });
+  render();
+};
+ACT.delClosed = el => {
+  const S = DB.settings.shift, f = $('[data-form=shiftSet]');
+  S.blocks = readBlocks(f); S.closed = readClosed(f);
+  S.closed.splice(Number(el.dataset.i), 1); render();
+};
 function readBlocks(f) { const S = DB.settings.shift; return S.blocks.map((b, i) => [f['bs' + i]?.value || b[0], f['be' + i]?.value || b[1]]); }
 ACT.addBlock = () => { const S = DB.settings.shift; const f = $('[data-form=shiftSet]'); S.blocks = readBlocks(f); const last = S.blocks[S.blocks.length - 1] || ['18:00', '18:00']; S.blocks.push([last[1], fromMin(Math.min(toMin(last[1]) + 180, 23 * 60 + 30))]); render(); };
 ACT.delBlock = el => { const S = DB.settings.shift; S.blocks = readBlocks($('[data-form=shiftSet]')); if (S.blocks.length <= 1) return toast('至少保留一個時段'); S.blocks.splice(Number(el.dataset.i), 1); render(); };
 FORMS.shiftSet = f => {
   const bl = readBlocks(f).filter(b => toMin(b[1]) > toMin(b[0])).sort((a, b) => toMin(a[0]) - toMin(b[0]));
   if (!bl.length) return toast('時段的結束時間要晚於開始時間');
-  Object.assign(DB.settings.shift, { month: f.month.value, deadline: f.deadline.value, from: f.from.value, to: f.to.value, blocks: bl });
+  const cl = readClosed(f).filter(r => toMin(r.e) > toMin(r.s) && (r.rep !== 'date' || r.date));
+  Object.assign(DB.settings.shift, { month: f.month.value, deadline: f.deadline.value, from: f.from.value, to: f.to.value, blocks: bl, closed: cl });
   UI.bd = null; UI.shM = null; save(); render(); toast('排班設定已儲存');
 };
 function adPerm() {

@@ -55,7 +55,7 @@ SYNC.pull = async function () {
   this._pulling = true;
   this.mark('pulling');
   try {
-    const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv] = await Promise.all([
+    const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv, se] = await Promise.all([
       c.from('cohorts').select('*'),
       c.from('groups').select('*'),
       c.from('profiles').select('*'),
@@ -75,6 +75,7 @@ SYNC.pull = async function () {
       c.from('course_assets').select('*'),
       c.from('attendance').select('*'),
       c.from('course_reviewed').select('*'),
+      c.from('settings').select('*'),
     ]);
     for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv]) {
       if (r.error) { const e = new Error(r.error.message); e.code = r.error.code; throw e; }
@@ -193,6 +194,12 @@ SYNC.pull = async function () {
       by: U2N.get(a.uploaded_by) || '', at: a.created_at
     })).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
 
+    /* 設定（排班月份、截止日、時段、不開放時段）。雲端還沒有就維持本機那份，
+       第一次由院長或秘書按儲存時推上去。 */
+    const sRow = (se.data || []).find(x => x.key === 'shift');
+    if (sRow && sRow.value) DB.settings.shift = { ...DB.settings.shift, ...sRow.value };
+    if (!DB.settings.shift.closed) DB.settings.shift.closed = [];
+
     DB.attend = {};
     at.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (DB.attend[r.course_id] ||= {})[n] = r.status; });
     DB.reviewed = {};
@@ -228,7 +235,7 @@ SYNC.pull = async function () {
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
 SYNC.snapshot = function () {
   return JSON.parse(JSON.stringify({
-    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic,
+    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings,
     listings: DB.listings, shifts: DB.shifts, posts: DB.posts,
     courses: DB.courses, library: DB.library, attend: DB.attend, reviewed: DB.reviewed
   }));
@@ -511,6 +518,12 @@ SYNC.push = async function () {
         uploaded_by: N2U.get(x.by) || null, created_at: x.at
       }));
       if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
+    }
+
+    /* 設定：只有院長與秘書改得動（資料庫規則也是 is_admin） */
+    if (amAdmin && JSON.stringify(prev.settings) !== JSON.stringify(now.settings)) {
+      const r = await c.from('settings').upsert({ key: 'shift', value: now.settings.shift, updated_at: new Date().toISOString() });
+      if (r.error) throw new Error('排班設定：' + r.error.message);
     }
 
     /* 出席：整表重寫，資料量小（課堂數 × 人數） */
