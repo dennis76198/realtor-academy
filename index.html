@@ -1450,7 +1450,8 @@ SYNC.push = async function () {
 
       const nowF = new Set((B.feed || []).map(x => x.id));
       const delF = (A.feed || []).filter(x => !nowF.has(x.id)).map(x => x.id);
-      if (delF.length && amAdmin) { const r = await c.from('intern_feed').delete().in('id', delF); if (r.error) throw new Error('刪實習動態：' + r.error.message); }
+      /* 動態會因為任務取消而自動撤掉，不是只有院長手動刪 —— 本人與幹部都要推得動 */
+      if (delF.length) { const r = await c.from('intern_feed').delete().in('id', delF); if (r.error) throw new Error('刪實習動態：' + r.error.message); }
       const nowC = new Set((B.cheers || []).map(x => x.id));
       const delC = (A.cheers || []).filter(x => !nowC.has(x.id) && (amAdmin || x.from === ME.id)).map(x => x.id);
       if (delC.length) { const r = await c.from('intern_cheers').delete().in('id', delC); if (r.error) throw new Error('收回鼓勵：' + r.error.message); }
@@ -4611,20 +4612,52 @@ function ipCtx(id) {
   return c;
 }
 
-/* 升級與徽章只在「第一次達成」時播報一次，記在 progress.ann 裡。 */
-function ipAnnounce(id) {
-  const c = ipCtx(id), ann = c.pr.ann || {}, had = ann.b || {};
-  let lv = ann.lv || 1, changed = false;
-  c.badges.forEach(b => {
-    if (had[b]) return;
-    had[b] = true; changed = true;
-    const def = IP_BADGES.find(x => x[0] === b);
-    ipFeed(id, 'badge', `獲得徽章「${def[2]}」`);
-    if (ME.id === id) toast(`獲得徽章「${def[2]}」！`);
+/* 動態是「算出來的」，不是「記下來的」。
+ *
+ * 原本的作法是達成時寫一則動態、並在 progress.ann 裡記住已經播報過。
+ * 問題是只進不出：任務取消勾選、檢核按掉之後，人明明已經不符合條件，
+ * 那幾則動態還掛在牆上，而且 ann 記著「播報過了」，再達成一次也不會重發。
+ *
+ * 改成每次資料有變就重算一次「這個人現在成立哪些事」，拿去跟牆上既有的
+ * 比對：少的補上、多的撤掉。動態於是永遠等於當下的真實狀態。
+ * 每一則的 kind 就是它主張的那件事（badge:w1、level:2、pass:3、stamp:5），
+ * 比對靠它。沒有冒號的是舊版留下來的，對不上就會被清掉 —— 正好把先前
+ * 誤寫到別人帳上的那幾則一併收乾淨。
+ */
+function ipFeedKeys(c) {
+  const m = new Map();
+  IP_DAYS.forEach(d => {
+    if (!c.stamped(d.i)) return;
+    const dd = ipDayOf(d.i, c.pr);
+    m.set('stamp:' + d.i, `完成${dd.w === 5 ? '' : IP_WEEKS[dd.w][0] + ' '}${dd.label}「${dd.title}」`);
   });
-  if (c.lv.n > lv) { changed = true; ipFeed(id, 'level', `升到 Lv${c.lv.n}「${c.lv.title}」`); if (ME.id === id) toast(`升級！你現在是 Lv${c.lv.n}「${c.lv.title}」`); lv = c.lv.n; }
-  if (changed) { ipPr(id).ann = { b: had, lv }; }
+  [1, 2, 3, 4, 5].forEach(w => { if (c.passed(w)) m.set('pass:' + w, `通過${w === 5 ? '結訓' : IP_WEEKS[w][0]}檢核`); });
+  c.badges.forEach(b => { const def = IP_BADGES.find(x => x[0] === b); m.set('badge:' + b, `獲得徽章「${def[2]}」`); });
+  for (let n = 2; n <= c.lv.n; n++) m.set('level:' + n, `升到 Lv${n}「${IP_LEVELS[n - 1][1]}」`);
+  if (c.pr.track) m.set('route:' + c.pr.track, `選了第三週路線：${IP_ROUTES[c.pr.track][0]}`);
+  return m;
 }
+function ipAnnounce(id) {
+  const db = ipDB(), c = ipCtx(id), want = ipFeedKeys(c);
+  const have = new Map();
+  db.feed.forEach(f => { if (f.who === id && f.kind) have.set(f.kind, f); });
+
+  const stale = db.feed.filter(f => f.who === id && !want.has(f.kind));
+  if (stale.length) {
+    const gone = new Set(stale.map(f => f.id));
+    db.feed = db.feed.filter(f => !gone.has(f.id));
+    gone.forEach(fid => { if (db.likes) delete db.likes[fid]; });
+  }
+
+  let said = 0;
+  for (const [k, body] of want) {
+    if (have.has(k)) continue;
+    db.feed.unshift({ id: uid('if'), who: id, kind: k, body, at: new Date().toISOString() });
+    // 只替徽章與升級跳提示，而且最多兩則 —— 第一次重算可能一口氣補上十幾則
+    if (ME.id === id && said < 2 && (k.startsWith('badge:') || k.startsWith('level:'))) { toast(body + '！'); said++; }
+  }
+}
+/* 手動補一則（目前只有蓋章當下用得到，內容之後會由 ipAnnounce 接手維護） */
 const ipFeed = (who, kind, body) => { ipDB().feed.unshift({ id: uid('if'), who, kind, body, at: new Date().toISOString() }); };
 
 /* ---------- 畫面 ---------- */
@@ -4806,7 +4839,7 @@ function ipExtras(c, canEdit) {
   const items = ipDB().feed.slice(0, 40);
   const feed = `<div class="card ip-wide"><b>實習動態</b>
     ${items.length ? `<ul class="ip-list">${items.map(f => { const lk = likes[f.id] || [], on = lk.includes(ME.id);
-      return `<li>${ipSeal(f.who, 'sm')}<div style="flex:1"><b>${esc(uName(f.who))}</b> ${esc(f.body)}<div class="mute" style="font-size:13px">${ipAgo(f.at)}</div></div><button class="btn sm ${on ? 'pri' : 'ghost'}" data-act="ipLike" data-id="${esc(f.id)}" aria-pressed="${on}">讚 ${lk.length || ''}</button></li>`; }).join('')}</ul>`
+      return `<li>${ipSeal(f.who, 'sm')}<div style="flex:1"><b>${esc(uName(f.who))}</b> ${esc(f.body)}<div class="mute" style="font-size:13px">${ipAgo(f.at)}</div></div><button class="btn sm ${on ? 'pri' : 'ghost'}" data-act="ipLike" data-id="${esc(f.id)}" aria-pressed="${on}">讚 ${lk.length || ''}</button>${ipAdmin() ? `<button class="btn sm ghost danger" data-act="ipFeedDel" data-id="${esc(f.id)}" title="刪掉這一則">刪</button>` : ''}</li>`; }).join('')}</ul>`
       : '<p class="mute" style="font-size:14px;margin-top:8px">還沒有動態。第一個蓋章的人會出現在這裡。</p>'}</div>`;
 
   /* 八角框架：設計依據，只有院長看得到。秘書、助教、學員打開護照要看的是
@@ -4826,7 +4859,6 @@ function ipStampCheck(id, i, was) {
   const c = ipCtx(id);
   if (was || !c.stamped(i)) return;
   const d = ipDayOf(i, c.pr);
-  ipFeed(id, 'stamp', `完成${d.w === 5 ? '' : IP_WEEKS[d.w][0] + ' '}${d.label}「${d.title}」`);
   if (ME.id === id) { toast(`蓋章！${d.label}完成`); ipFlip(id, i); }
 }
 function ipFlip(id, i) {
@@ -4863,7 +4895,6 @@ ACT.ipRouteGo = () => { UI.ipRoute = true; render(); };
 ACT.ipRoute = el => {
   const id = ipTargetId(), pr = ipPr(id), had = pr.track;
   pr.track = el.dataset.v; UI.ipRoute = false;
-  if (had !== pr.track) ipFeed(id, 'route', `選了第三週路線：${IP_ROUTES[pr.track][0]}`);
   ipAnnounce(id); save(); render();
 };
 ACT.ipFocus = el => {
@@ -4902,7 +4933,7 @@ ACT.ipChk = el => {
   ck.items = ck.items || {}; ck.items['w' + w] = ck.items['w' + w] || {};
   if (ck.items['w' + w][k]) delete ck.items['w' + w][k];
   else ck.items['w' + w][k] = { by: ME.id, at: new Date().toISOString() };
-  if (!was && ipCtx(id).passed(w)) { ipFeed(id, 'pass', `通過${w === 5 ? '結訓' : IP_WEEKS[w][0]}檢核`); toast(`${uName(id)} 通過${w === 5 ? '結訓' : IP_WEEKS[w][0]}檢核！`); }
+  if (!was && ipCtx(id).passed(w)) toast(`${uName(id)} 通過${w === 5 ? '結訓' : IP_WEEKS[w][0]}檢核！`);
   ipAnnounce(id); save(); render();
 };
 FORMS.ipNote = f => {
@@ -4923,6 +4954,16 @@ ACT.ipCheerDel = el => {
   if (x.from !== ME.id && !ipAdmin()) return toast('只能收回自己送的鼓勵');
   db.cheers = db.cheers.filter(c => c.id !== x.id);
   save(); render(); toast('已收回');
+};
+
+/* 手動刪一則動態。注意：如果那件事現在仍然成立，下次重算會再長回來 ——
+   要真的消失，得先把對應的任務或檢核取消掉。 */
+ACT.ipFeedDel = el => {
+  if (!ipAdmin()) return toast('只有院長與秘書可以刪動態');
+  const db = ipDB(), id = el.dataset.id;
+  db.feed = db.feed.filter(f => f.id !== id);
+  if (db.likes) delete db.likes[id];
+  save(); render(); toast('已刪除');
 };
 
 ACT.ipLike = el => {

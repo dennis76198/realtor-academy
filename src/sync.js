@@ -634,7 +634,8 @@ SYNC.push = async function () {
 
       const nowF = new Set((B.feed || []).map(x => x.id));
       const delF = (A.feed || []).filter(x => !nowF.has(x.id)).map(x => x.id);
-      if (delF.length && amAdmin) { const r = await c.from('intern_feed').delete().in('id', delF); if (r.error) throw new Error('刪實習動態：' + r.error.message); }
+      /* 動態會因為任務取消而自動撤掉，不是只有院長手動刪 —— 本人與幹部都要推得動 */
+      if (delF.length) { const r = await c.from('intern_feed').delete().in('id', delF); if (r.error) throw new Error('刪實習動態：' + r.error.message); }
       const nowC = new Set((B.cheers || []).map(x => x.id));
       const delC = (A.cheers || []).filter(x => !nowC.has(x.id) && (amAdmin || x.from === ME.id)).map(x => x.id);
       if (delC.length) { const r = await c.from('intern_cheers').delete().in('id', delC); if (r.error) throw new Error('收回鼓勵：' + r.error.message); }
