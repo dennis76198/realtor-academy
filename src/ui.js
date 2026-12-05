@@ -102,6 +102,7 @@ function askConfirm(msg, okText = '確定', danger = true) {
 const NAV = [
   ['home', '首頁', () => true],
   ['cases', '我的案件', u => can(u, 'cases')],
+  ['intern', '實習護照', u => isStu(u) || can(u, 'review')],
   ['review', '案件回饋', u => can(u, 'review')],
   ['reports', '數據報表', u => can(u, 'reportsAll') || can(u, 'reportsGroup')],
   ['bulletin', '週快報・DM', () => true],
@@ -109,7 +110,6 @@ const NAV = [
   ['board', '排班總表', () => true],
   ['courses', '課程教材', () => true],
   ['lic', '營業員課程', () => true],
-  ['intern', '店內實習', u => isStu(u) || can(u, 'review')],
   ['admin', '後台管理', u => can(u, 'adminView')],
   ['me', '我的資料', () => true]
 ];

@@ -1,4 +1,4 @@
-/* ========== 店內實習（實習護照） ==========
+/* ========== 實習護照（店內 22 天實習） ==========
  *
  * 內容（22 天任務、檢核、路線、徽章、鼓勵卡）原封不動搬自
  * reference/實習護照.html —— 那些文字是逐條定過的，不要改。
@@ -213,7 +213,7 @@ V.intern = () => {
   let h = ipStaff() ? ipRoster(id) : '';
   h += id ? ipPassport(id)
     : `<section class="card empty"><b>還沒有實習生</b><p class="mute" style="margin-top:6px">${ipAdmin() ? '在上面的名單區新增，實習生就會看到自己的護照。' : '請院長或秘書把你加進實習名冊。'}</p></section>`;
-  return ph('店內實習', sub) + `<div class="ip">${h}</div>`;
+  return ph('實習護照', sub) + `<div class="ip">${h}</div>`;
 };
 
 /* 幹部：實習生一覽，依梯次收合 */
