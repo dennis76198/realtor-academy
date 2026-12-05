@@ -621,3 +621,6 @@ a.lname{color:var(--slate)}
 @media(max-width:480px){.ip-cells{gap:5px}.ip-cell .t{display:none}.ip-cell .n{font-size:16px}}
 /* 實習護照展在名單卡片底下時要橫跨整個兩欄 */
 .ip-inline{grid-column:1/-1;border-left:3px solid var(--red);padding-left:14px;margin:2px 0 10px}
+/* 排班總表：院長與秘書劃掉的時段 */
+.board td.shut{background:var(--redbg)}
+.board td.shut .shutx{display:block;font-size:11px;font-weight:700;color:var(--hot);margin-bottom:2px}

@@ -167,9 +167,11 @@ function boardTable(B, forExport) {
       const on = ss.filter(s => s.date === d && toMin(s.start) < toMin(be) && toMin(s.end) > toMin(bs)).sort((a, b) => (b.uid === ME.id) - (a.uid === ME.id) || uName(a.uid).localeCompare(uName(b.uid)));
       on.forEach(s => dayN.add(s.uid));
       const n = on.length, c = n >= 7 ? 'c3' : n >= 4 ? 'c2' : n >= 1 ? 'c1' : '';
-      const addable = !forExport && (boss || (canTouchShift(ME.id, d) && !on.some(s => s.uid === ME.id)));
+      /* 院長與秘書劃掉的時段。學員排不進去，所以直接標出來，不要讓人點了才知道。 */
+      const bk = closedHit(d, bs, be);
+      const addable = !forExport && (boss || (canTouchShift(ME.id, d) && !on.some(s => s.uid === ME.id) && !bk));
       const names = on.map(s => { const part = toMin(s.start) > toMin(bs) || toMin(s.end) < toMin(be); return chip(s, `${esc(uName(s.uid))}${part ? `<span class="pt">（${hm(s.start)}–${hm(s.end)}）</span>` : ''}`); }).join('、');
-      return `<td class="${c}">${n ? `<span class="cn">${n}</span>` : (addable ? '' : '<span class="pt">—</span>')}${names}${addable ? `<button class="addc" data-act="addShiftAt" data-d="${d}" data-s="${bs}" data-e="${be}" aria-label="登記 ${mdw(d)} ${bs}–${be}">＋</button>` : ''}</td>`;
+      return `<td class="${c}${bk ? ' shut' : ''}"${bk ? ` title="不開放排班：${esc(closedLabel(bk))}"` : ''}>${bk ? `<span class="shutx">🚫 不開放${bk.note ? `・${esc(bk.note)}` : ''}</span>` : ''}${n ? `<span class="cn">${n}</span>` : (addable || bk ? '' : '<span class="pt">—</span>')}${names}${addable ? `<button class="addc" data-act="addShiftAt" data-d="${d}" data-s="${bs}" data-e="${be}" aria-label="登記 ${mdw(d)} ${bs}–${be}">＋</button>` : ''}</td>`;
     }).join('');
     return `<tr data-brk class="${we ? 'we' : ''}"><td class="dcell">${md(d)}（${WD[dow]}）</td>${cells}<td class="num">${dayN.size}</td></tr>`;
   }).join('');
@@ -193,7 +195,7 @@ V.board = () => {
     + `<div class="row" style="margin-bottom:12px"><select id="bdM" data-chg="bd" data-k="m" aria-label="月份">${months.map(m => opt(m, mLabel(m) + (m === S.month ? '（開放登記）' : ''), B.m)).join('')}</select>
       <select id="bdCo" data-chg="bd" data-k="co" aria-label="梯次">${opt('', '全部梯次', B.co)}${DB.cohorts.map(c => opt(c.id, c.name, B.co)).join('')}</select></div>`
     + `<div class="tabs" role="tablist"><button class="${B.view === 'slot' ? 'on' : ''}" data-act="bdView" data-v="slot">依時段</button><button class="${B.view === 'person' ? 'on' : ''}" data-act="bdView" data-v="person">依人員</button></div>`
-    + (B.view === 'slot' ? `<div class="legend" style="margin:-6px 0 10px"><span><i style="background:var(--h1)"></i>1–3 人</span><span><i style="background:var(--h2)"></i>4–6 人</span><span><i style="background:var(--h3)"></i>7 人以上</span>${stu ? '<span><i style="background:var(--band)"></i>你自己</span>' : ''}<span class="mute">括號是只上部分時段</span></div>` : '')
+    + (B.view === 'slot' ? `<div class="legend" style="margin:-6px 0 10px"><span><i style="background:var(--h1)"></i>1–3 人</span><span><i style="background:var(--h2)"></i>4–6 人</span><span><i style="background:var(--h3)"></i>7 人以上</span>${stu ? '<span><i style="background:var(--band)"></i>你自己</span>' : ''}<span><i style="background:var(--redbg);border:1px solid var(--hot)"></i>不開放排班</span><span class="mute">括號是只上部分時段</span></div>` : '')
     + `<div class="scroll">${boardTable(B)}</div>`
     + (staff && B.m === S.month ? `<h3 class="h3">還沒登記的學員 <span class="mute">${missing.length} 人</span></h3><div class="row">${missing.map(u => `<span class="tag">${esc(u.name)}・${esc(coName(u.cohort))}</span>`).join('') || '<span class="mute">全部都登記了</span>'}</div>${missing.length ? `<div style="margin-top:10px"><button class="btn sm" data-act="copyMissing">${ico('copy')}複製提醒名單</button></div>` : ''}` : '');
 };
