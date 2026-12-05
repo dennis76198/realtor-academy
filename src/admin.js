@@ -147,14 +147,16 @@ FORMS.mkLeader = f => {
 };
 CHG.uCo = async el => { const u = U(el); if (u.isLeader && !(await askConfirm(`${esc(u.name)} 是組長，換梯次會一起移動「${esc(u.groupName)}」的組員嗎？選「取消」則不變更。`, '一起移動', false))) { render(); return; } const old = u.id; u.cohort = el.value; if (u.isLeader) DB.users.forEach(m => { if (m.leaderId === old) m.cohort = el.value; }); else u.leaderId = null; DB.listings.forEach(l => { const o = IX.u.get(l.uid); if (o) l.cohort = o.cohort; }); save(); render(); };
 CHG.uGrp = el => { const u = U(el); u.leaderId = el.value || null; save(); toast(el.value ? `已分到 ${IX.u.get(el.value).groupName}` : '已設為未分組'); };
-ACT.resetPw = el => { const u = U(el); modal('重設密碼', `<form data-form="rpw" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}（${esc(u.id)}）</p><label class="f">新密碼<input name="pw" id="rpwI" required minlength="4" value="1234"></label><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">重設</button></div></form>`); };
+ACT.resetPw = el => { const u = U(el); modal('重設密碼', `<form data-form="rpw" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}（${esc(u.id)}）</p><label class="f">新密碼<input name="pw" id="rpwI" minlength="6" placeholder="至少 6 個字；留空＝系統配發隨機密碼"></label>
+   <p class="mute" style="font-size:13px;margin:-4px 0 0">Supabase 規定密碼至少 6 個字，4 位數的會被退回。</p><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">重設</button></div></form>`); };
 /* ⚠️ 這裡原本只改 u.pw —— 那是示範模式用的本機欄位，雲端的密碼
    完全沒動。畫面跳「已重設密碼」，本人卻怎麼登都進不去。
    雲端模式一定要走 Edge Function，改別人的密碼需要 service_role。 */
 FORMS.rpw = async f => {
   const u = IX.u.get(f.id.value); if (!u) return;
-  const pw = f.pw.value;
-  if (MODE !== 'live') { u.pw = pw; save(); closeModal(); return toast('已重設密碼，請轉告本人'); }
+  const pw = f.pw.value.trim();
+  if (pw && pw.length < 6) return toast('密碼至少 6 個字');
+  if (MODE !== 'live') { u.pw = pw || '1234'; save(); closeModal(); return toast('已重設密碼，請轉告本人'); }
   if (!u._uuid) { closeModal(); return toast('這個人還沒有雲端帳號，請先按「建立登入帳號」'); }
 
   const btn = f.querySelector('button.pri'); if (btn) { btn.disabled = true; btn.textContent = '重設中…'; }
