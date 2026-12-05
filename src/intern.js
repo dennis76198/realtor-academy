@@ -210,14 +210,10 @@ V.intern = () => {
   const mine = ipJoined(ME);
   const id = ipViewId();
   const sub = mine ? '每天把任務勾完、交出收尾日誌，就蓋一枚章。22 天蓋滿就結訓。' : '看實習生的護照、確認每週檢核、回覆收尾日誌。';
-  let h = ipStaff() ? ipRoster(id) : '';
-  if (id) {
-    h += ipStaff() && !isStu(ME)
-      ? `<div class="row" style="gap:10px;align-items:center;margin:6px 0 2px"><button class="btn sm" data-act="ipBack">‹ 回名單</button><span class="mute" style="font-size:14px">正在看 <b style="color:var(--ink)">${esc(uName(id))}</b>（${esc(id)}）的護照</span></div>` + ipPassport(id)
-      : ipPassport(id);
-  } else if (!ipStaff()) {
-    h += `<section class="card empty"><b>你還不是實習生</b><p class="mute" style="margin-top:6px">這一頁是給學員用的。</p></section>`;
-  }
+  /* 幹部：護照直接展在名單那張卡片底下（ipRoster 裡處理），不要再在頁尾
+     擺一份 —— 不然點完還要捲到最下面才看得到。 */
+  let h = ipStaff() ? ipRoster(id) : (id ? ipPassport(id)
+    : `<section class="card empty"><b>你還不是實習生</b><p class="mute" style="margin-top:6px">這一頁是給學員用的。</p></section>`);
   return ph('實習護照', sub) + `<div class="ip">${h}</div>`;
 };
 
@@ -234,7 +230,7 @@ function ipRoster(sel) {
       <div class="ip-prog"><i style="width:${Math.round(c.stampN / IP_DAYS.length * 100)}%"></i></div>
       <div style="font-size:14px">目前：${c.cur === IP_DAYS.length - 1 && c.stampN === IP_DAYS.length ? '已結訓' : `${d.w === 5 ? '結訓' : IP_WEEKS[d.w][0]}${d.label}「${esc(d.title)}」`}・已蓋 ${c.stampN} / ${IP_DAYS.length} 枚</div>
       <div class="row" style="gap:6px;flex-wrap:wrap">${c.waitCheck.length ? `<span class="tag hot">待檢核：${c.waitCheck.map(w => w === 5 ? '結訓' : IP_WEEKS[w][0]).join('、')}</span>` : ''}${c.waitReply ? `<span class="tag">${c.waitReply} 篇日誌待回覆</span>` : ''}</div>
-      <div class="row" style="gap:8px"><button class="btn sm ${id === sel ? 'pri' : ''}" data-act="ipPick" data-id="${esc(id)}">看護照</button></div>
+      <div class="row" style="gap:8px"><button class="btn sm ${id === sel ? 'pri' : ''}" data-act="ipPick" data-id="${esc(id)}" aria-expanded="${id === sel}">${id === sel ? '收起護照' : '看護照'}</button></div>
     </article>`;
   };
 
@@ -247,11 +243,12 @@ function ipRoster(sel) {
     const n = list.filter(id => ipCtx(id).stampN > 0).length;
     return `<div style="margin-top:10px"><button class="exp" data-act="ipOpenCo" data-k="${esc(co.id)}" aria-expanded="${open}">${open ? '−' : '+'} <b>${esc(co.name)}</b></button>
       <span class="mute" style="font-size:13px"> ${list.length} 位・${n} 位已開始</span>
-      ${open ? `<div class="grid2" style="align-items:start;margin-top:8px">${list.map(card).join('')}</div>` : ''}</div>`;
+      ${open ? `<div class="grid2" style="align-items:start;margin-top:8px">${list.map(id =>
+        card(id) + (id === sel ? `<div class="ip-inline">${ipPassport(id)}</div>` : '')).join('')}</div>` : ''}</div>`;
   }).join('');
 
   return `<section style="margin-bottom:18px"><h3 class="h3">實習生 <span class="mute">${ids.length} 位</span></h3>
-    <p class="mute" style="font-size:13.5px;margin:4px 0 0">每位學員都有自己的實習護照。展開梯次後按「看護照」就能進去${sel ? '' : '；目前還沒選任何人'}。<br>師父在「後台管理 → 人員與角色」的<b>實習師父</b>欄指定，只有院長與秘書能改。</p>
+    <p class="mute" style="font-size:13.5px;margin:4px 0 0">每位學員都有自己的實習護照。展開梯次後按「看護照」，護照就展在那張卡片下面；再按一次收起來。<br>師父在「後台管理 → 人員與角色」的<b>實習師父</b>欄指定，只有院長與秘書能改。</p>
     ${body || '<p class="mute">還沒有學員。</p>'}</section>`;
 }
 ACT.ipOpenCo = el => { const k = el.dataset.k; UI.ipOpen[k] = !UI.ipOpen[k]; render(); };
@@ -408,8 +405,11 @@ function ipFlip(id, i) {
   modal('收尾完成', `<div class="ip-card"><div class="k">${esc(card[0])}</div><div class="msg">${esc(card[1])}</div></div><div class="foot"><button class="btn pri" data-act="closeModal">收下</button></div>`);
 }
 
-ACT.ipPick = el => { UI.ipView = el.dataset.id; UI.ipDay = null; render(); };
-ACT.ipBack = () => { UI.ipView = null; UI.ipDay = null; render(); scrollTo(0, 0); };
+ACT.ipPick = el => {
+  const id = el.dataset.id;
+  UI.ipView = UI.ipView === id ? null : id;   // 再按一次＝收起來
+  UI.ipDay = null; render();
+};
 ACT.ipDayGo = el => { UI.ipDay = Number(el.dataset.i); render(); };
 ACT.ipToday = () => { UI.ipDay = null; render(); };
 ACT.ipStepDay = el => {

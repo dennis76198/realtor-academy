@@ -619,3 +619,5 @@ a.lname{color:var(--slate)}
 .ip-card .msg{font:700 21px/1.5 'Noto Serif TC',serif;margin-top:10px}
 @media(max-width:760px){.ip-grid,.ip-cols{grid-template-columns:minmax(0,1fr)}.ip-row{grid-template-columns:minmax(0,1fr) 54px}.ip-wk{grid-column:1/-1}.ip-cells{grid-column:1}.ip-hero{grid-template-columns:auto minmax(0,1fr)}.ip-flame{grid-column:1/-1;grid-auto-flow:column;justify-content:start;align-items:center;gap:8px}.ip-flame svg{width:26px;height:32px}}
 @media(max-width:480px){.ip-cells{gap:5px}.ip-cell .t{display:none}.ip-cell .n{font-size:16px}}
+/* 實習護照展在名單卡片底下時要橫跨整個兩欄 */
+.ip-inline{grid-column:1/-1;border-left:3px solid var(--red);padding-left:14px;margin:2px 0 10px}
