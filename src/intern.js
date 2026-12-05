@@ -230,7 +230,7 @@ function ipRoster(sel) {
       <div class="ip-prog"><i style="width:${Math.round(c.stampN / IP_DAYS.length * 100)}%"></i></div>
       <div style="font-size:14px">目前：${c.cur === IP_DAYS.length - 1 && c.stampN === IP_DAYS.length ? '已結訓' : `${d.w === 5 ? '結訓' : IP_WEEKS[d.w][0]}${d.label}「${esc(d.title)}」`}・已蓋 ${c.stampN} / ${IP_DAYS.length} 枚</div>
       <div class="row" style="gap:6px;flex-wrap:wrap">${c.waitCheck.length ? `<span class="tag hot">待檢核：${c.waitCheck.map(w => w === 5 ? '結訓' : IP_WEEKS[w][0]).join('、')}</span>` : ''}${c.waitReply ? `<span class="tag">${c.waitReply} 篇日誌待回覆</span>` : ''}</div>
-      <div class="row" style="gap:8px"><button class="btn sm ${id === sel ? 'pri' : ''}" data-act="ipPick" data-id="${esc(id)}" aria-expanded="${id === sel}">${id === sel ? '收起護照' : '看護照'}</button></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ${id === sel ? 'pri' : ''}" data-act="ipPick" data-id="${esc(id)}" aria-expanded="${id === sel}">${id === sel ? '收起護照' : '看護照'}</button>${ipAdmin() && (c.stampN || Object.keys(c.logs).length || Object.keys(c.pr.tasks || {}).length) ? `<button class="btn sm ghost danger" data-act="ipClear" data-id="${esc(id)}">清除紀錄</button>` : ''}</div>
     </article>`;
   };
 
@@ -370,7 +370,7 @@ function ipExtras(c, canEdit) {
     <input name="text" maxlength="80" placeholder="想說的話（可留空）" style="margin-top:8px">
     <button class="btn sm pri" style="margin-top:8px">送出</button></form>` : '';
   const ch = `<div class="card"><b>收到的鼓勵 <span class="mute" style="font-weight:400">${c.cheers.length}</span></b>
-    ${c.cheers.slice(0, 8).map(x => `<div class="ip-cheer">${ipSeal(x.from, 'sm')}<div><span class="ip-tag">${esc(x.sticker)}</span> <b>${esc(uName(x.from))}</b> <span class="mute" style="font-size:13px">${ipAgo(x.at)}</span>${x.body ? `<p style="margin:2px 0 0">${esc(x.body)}</p>` : ''}</div></div>`).join('') || '<p class="mute" style="font-size:14px;margin-top:8px">還沒有，表現好的時候師父和同梯會送來。</p>'}${send}</div>`;
+    ${c.cheers.slice(0, 8).map(x => `<div class="ip-cheer">${ipSeal(x.from, 'sm')}<div style="flex:1"><span class="ip-tag">${esc(x.sticker)}</span> <b>${esc(uName(x.from))}</b> <span class="mute" style="font-size:13px">${ipAgo(x.at)}</span>${x.body ? `<p style="margin:2px 0 0">${esc(x.body)}</p>` : ''}</div>${(x.from === ME.id || ipAdmin()) ? `<button class="btn sm ghost danger" data-act="ipCheerDel" data-id="${esc(x.id)}" title="收回這個鼓勵">收回</button>` : ''}</div>`).join('') || '<p class="mute" style="font-size:14px;margin-top:8px">還沒有，表現好的時候師父和同梯會送來。</p>'}${send}</div>`;
 
   const likes = ipDB().likes || {};
   const items = ipDB().feed.slice(0, 40);
@@ -486,6 +486,15 @@ FORMS.ipCheer = f => {
   ipDB().cheers.push({ id: uid('ic'), to, from: ME.id, sticker: st, body: f.text.value.trim().slice(0, 80), at: new Date().toISOString() });
   ipAnnounce(to); save(); render(); toast(`已送出鼓勵給 ${uName(to)}`);
 };
+/* 送錯人、或講錯話，要收得回來。只能收自己送的（院長秘書可以收任何一則）。 */
+ACT.ipCheerDel = el => {
+  const db = ipDB(), x = db.cheers.find(c => c.id === el.dataset.id);
+  if (!x) return;
+  if (x.from !== ME.id && !ipAdmin()) return toast('只能收回自己送的鼓勵');
+  db.cheers = db.cheers.filter(c => c.id !== x.id);
+  save(); render(); toast('已收回');
+};
+
 ACT.ipLike = el => {
   const fid = el.dataset.id, L = (ipDB().likes || (ipDB().likes = {}));
   const a = L[fid] || [];
@@ -493,6 +502,23 @@ ACT.ipLike = el => {
   save(); render();
 };
 /* 師父在後台 → 人員與角色那一欄指定。名冊那一列沒有就補一列。 */
+/* 誤寫進別人帳上的紀錄要清得掉。
+   起因是舊版的預設行為：幹部一進這一頁，系統自作主張打開名單第一位的
+   護照，在上面點的東西就寫到那個人身上。那個行為已經修掉，但先前寫進去
+   的資料還在。 */
+ACT.ipClear = async el => {
+  const id = el.dataset.id;
+  if (!ipAdmin()) return toast('只有院長與秘書可以清除');
+  const c = ipCtx(id);
+  if (!(await askConfirm(`清除 <b>${esc(uName(id))}</b> 的實習紀錄？<br>已蓋 ${c.stampN} 枚章、${Object.keys(c.logs).length} 篇日誌、檢核與他名下的動態都會刪除。<br>師父設定會保留。這個動作無法復原。`, '清除紀錄'))) return;
+  const db = ipDB();
+  delete db.progress[id]; delete db.checks[id]; delete db.logs[id];
+  db.feed = db.feed.filter(x => x.who !== id);
+  db.cheers = db.cheers.filter(x => x.to !== id);
+  if (UI.ipView === id) UI.ipView = null;
+  save(); render(); toast(`已清除 ${uName(id)} 的實習紀錄`);
+};
+
 CHG.ipMentor = el => {
   const id = el.dataset.id, db = ipDB();
   const m = db.members[id] || (db.members[id] = { mentor: '', start: '', status: 'active' });

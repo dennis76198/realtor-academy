@@ -608,13 +608,36 @@ SYNC.push = async function () {
         }
       }
 
-      /* 動態與鼓勵只會新增，不會改內容 */
+      /* 清除某個人的紀錄：進度、檢核、日誌整列刪掉 */
+      if (amStaff) {
+        const gone = k => Object.keys(A[k] || {}).filter(n => !(B[k] || {})[n]).map(U).filter(Boolean);
+        const gp = gone('progress'); if (gp.length) { const r = await c.from('intern_progress').delete().in('intern_id', gp); if (r.error) throw new Error('清除實習進度：' + r.error.message); }
+        const gc = gone('checks'); if (gc.length) { const r = await c.from('intern_checks').delete().in('intern_id', gc); if (r.error) throw new Error('清除實習檢核：' + r.error.message); }
+        const gl = gone('logs'); if (gl.length) { const r = await c.from('intern_logs').delete().in('intern_id', gl); if (r.error) throw new Error('清除實習日誌：' + r.error.message); }
+      }
+      /* 單篇日誌被刪掉（整個人還在） */
+      for (const n of Object.keys(A.logs || {})) {
+        if (!(B.logs || {})[n]) continue;
+        if (!amStaff && n !== ME.id) continue;
+        const uid2 = U(n); if (!uid2) continue;
+        const days = Object.keys(A.logs[n]).filter(d => !(B.logs[n] || {})[d]).map(Number);
+        if (days.length) { const r = await c.from('intern_logs').delete().eq('intern_id', uid2).in('day', days); if (r.error) throw new Error('刪實習日誌：' + r.error.message); }
+      }
+
+      /* 動態與鼓勵：只會新增或整則刪掉，不會改內容 */
       const hadF = new Set((A.feed || []).map(x => x.id));
       const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: x.at }));
       if (newF.length) { const r = await c.from('intern_feed').upsert(newF); if (r.error) throw new Error('實習動態：' + r.error.message); }
       const hadC = new Set((A.cheers || []).map(x => x.id));
       const newC = (B.cheers || []).filter(x => !hadC.has(x.id) && x.from === ME.id && U(x.to)).map(x => ({ id: x.id, to_id: U(x.to), from_id: U(x.from), sticker: x.sticker, body: x.body || null, created_at: x.at }));
       if (newC.length) { const r = await c.from('intern_cheers').upsert(newC); if (r.error) throw new Error('實習鼓勵：' + r.error.message); }
+
+      const nowF = new Set((B.feed || []).map(x => x.id));
+      const delF = (A.feed || []).filter(x => !nowF.has(x.id)).map(x => x.id);
+      if (delF.length && amAdmin) { const r = await c.from('intern_feed').delete().in('id', delF); if (r.error) throw new Error('刪實習動態：' + r.error.message); }
+      const nowC = new Set((B.cheers || []).map(x => x.id));
+      const delC = (A.cheers || []).filter(x => !nowC.has(x.id) && (amAdmin || x.from === ME.id)).map(x => x.id);
+      if (delC.length) { const r = await c.from('intern_cheers').delete().in('id', delC); if (r.error) throw new Error('收回鼓勵：' + r.error.message); }
 
       /* 讚：資料庫規則是一人一列，所以只動自己那幾列 */
       if (myUid) {
