@@ -112,7 +112,11 @@ const NAV = [
   ['me', '我的資料', () => true]
 ];
 function route() { const r = (location.hash || '').slice(1); if (FOLDER_RE.test(r) && (!r.endsWith('-src') || ZONES.find(z => z.k === r.split('-')[1]).src)) return r; return NAV.find(n => n[0] === r && n[2](ME)) ? r : 'home'; }
+/* 示範帳號只在連不上雲端時才存在（公開的原型網址還要能試玩）。
+   雲端一旦就緒，這些假身分一律不給 —— 它們的編號跟真人重疊，
+   點下去會變成「登入成功但是別人」。 */
 function demoAccounts() {
+  if (SB.ready()) return [];
   const c5 = DB.users.filter(u => isStu(u) && u.cohort === latestCohort());
   const leader = c5.find(u => u.isLeader), mem = c5.find(u => !u.isLeader && u.leaderId), fresh = c5.find(u => !u.isLeader && !u.leaderId);
   return [['A001', '院長'], ['S001', '秘書'], ['T001', '助教'], ['G001', '守護長'], ['L001', '法務長'], [leader?.id, '組長'], [mem?.id, '學員'], [fresh?.id, '新學員']].filter(a => a[0] && IX.u.get(a[0]));
@@ -122,8 +126,8 @@ function shell(inner, r) {
   const menu = UI.menu ? `<div class="menu" role="menu">
     <div class="lbl">${esc(ME.name)}・${esc(ME.id)}・${roleName(ME)}</div>
     <a href="#me" data-act="closeMenu">${ico('me')}我的資料</a>
-    <hr><div class="lbl">切換示範身分（原型用）</div>
-    ${demoAccounts().map(([id, l]) => `<button data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}・${esc(uName(id))}${id === ME.id ? ' <span class="mute">（目前）</span>' : ''}</button>`).join('')}
+    ${demoAccounts().length ? `<hr><div class="lbl">切換示範身分（原型用）</div>
+    ${demoAccounts().map(([id, l]) => `<button data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}・${esc(uName(id))}${id === ME.id ? ' <span class="mute">（目前）</span>' : ''}</button>`).join('')}` : ''}
     <hr><button data-act="logout">${ico('logout')}登出</button></div>` : '';
   return `<header class="top"><a class="brand" href="#home"><span class="logo" aria-hidden="true"></span><div><b>未來仲介研究所-房仲實戰學院</b><br><span>學員系統</span></div></a>
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
@@ -170,8 +174,8 @@ V.login = () => `<div class="login">
     <div id="lgErr" class="t-hot" role="alert"></div>
     <button class="btn pri" type="submit">登入</button>
    </form>
-   <div><p class="mute" style="font-size:14px;margin-bottom:8px">原型示範帳號（密碼都是 1234），點一下直接進入：</p>
-   <div class="demo">${demoAccounts().map(([id, l]) => `<button class="btn sm" data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}<small>${esc(id)}</small></button>`).join('')}</div></div>
+   ${demoAccounts().length ? `<div><p class="mute" style="font-size:14px;margin-bottom:8px">原型示範帳號（密碼都是 1234），點一下直接進入：</p>
+   <div class="demo">${demoAccounts().map(([id, l]) => `<button class="btn sm" data-act="loginAs" data-id="${esc(id)}">${seal(sealCh(IX.u.get(id)), 'sm')}${esc(l)}<small>${esc(id)}</small></button>`).join('')}</div></div>` : ''}
   </section></div>`;
 FORMS.login = async f => {
   const id = f.id.value.trim().toUpperCase(), pw = f.pw.value;
@@ -183,10 +187,11 @@ FORMS.login = async f => {
     const r = await AUTH.signIn(id, pw);
     btn.disabled = false; btn.textContent = '登入';
     if (r.ok) { loginLive(r.profile); return; }
-    // 雲端說沒這個人，再看看是不是原型的示範帳號
-    const demo = DB.users.find(x => x.id.toUpperCase() === id);
-    if (!demo || demo.pw !== pw) { err.textContent = r.msg; return; }
-    loginAs(demo.id);
+    /* ⚠️ 這裡原本會退而求其次，拿本機示範資料裡同編號的人登入。
+       示範資料的編號（2-006…）跟真人完全重疊，結果就是學員打對編號、
+       密碼打錯，畫面上卻登入成功、變成另一個人的資料。寧可讓他看到
+       「密碼不正確」。 */
+    err.textContent = r.msg;
     return;
   }
 
@@ -216,7 +221,10 @@ async function loginLive(p) {
     render();
   }
 }
-ACT.loginAs = el => { closeModal(); loginAs(el.dataset.id); };
+ACT.loginAs = el => {
+  if (SB.ready()) return toast('請用自己的編號與密碼登入');
+  closeModal(); loginAs(el.dataset.id);
+};
 ACT.logout = async () => {
   ME = null; UI.menu = false;
   try { localStorage.removeItem(KEY + '-me'); } catch (e) { /* */ }

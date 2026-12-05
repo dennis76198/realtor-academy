@@ -65,10 +65,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   try {
     const p = await AUTH.restore();
     if (p) { loginLive(p); return; }
-    /* 接不回來，但本機記著的是一個雲端帳號（有 _uuid）—— 那不是示範帳號，
-       是登入過期了。繼續讓他留在畫面裡最危險：看到的是舊快取，改的東西
-       只會留在這台電腦，而且什麼提示都沒有。直接請他重新登入。 */
-    if (ME && ME._uuid) {
+    /* 雲端就緒卻接不回登入狀態，就不該有人停在畫面裡 —— 不管他是過期的
+       真帳號（看到的是舊快取，改的東西只留在這台電腦），還是本機示範資料
+       裡同編號的假身分（畫面上會是別人的名字和數據）。兩種都請他重新登入。 */
+    if (ME) {
       ME = null;
       try { localStorage.removeItem(KEY + '-me'); } catch (x) { /* */ }
       location.hash = ''; render();
