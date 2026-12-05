@@ -4793,7 +4793,8 @@ function ipToday(c, i, d, un, canEdit) {
     <label class="f">今天做了什麼<textarea name="did" rows="2"${mayTick ? '' : ' disabled'}>${esc(l.did || '')}</textarea></label>
     <label class="f">卡在哪裡<textarea name="stuck" rows="2"${mayTick ? '' : ' disabled'}>${esc(l.stuck || '')}</textarea></label>
     <label class="f">明天要改什麼<textarea name="nxt" rows="2"${mayTick ? '' : ' disabled'}>${esc(l.nxt || '')}</textarea></label>
-    <button class="btn pri" style="margin-top:12px;width:100%"${mayTick ? '' : ' disabled'}>${l.at ? '更新日誌' : '交出日誌'}</button>${reply}${replyBox}</form>`;
+    <div class="row" style="gap:8px;margin-top:12px">${l.at && mayTick ? `<button type="button" class="btn ghost danger" data-act="ipLogDel" data-i="${i}">刪除這篇</button>` : ''}
+      <button class="btn pri" style="flex:1"${mayTick ? '' : ' disabled'}>${l.at ? '更新日誌' : '交出日誌'}</button></div>${reply}${replyBox}</form>`;
 
   const w = d.w, wk = c.wsum[w], mayChk = ipCanCheck(id) && !isMe;
   const hint = k => w === 2 && k === 'i0' ? `本週記錄募集 ${wk.rec} 筆` : w === 3 && k === 'i0' ? `本週約看 ${wk.appt} 組、帶看 ${wk.show} 次` : w === 5 && k === 'i1' ? `已交 ${Object.keys(c.logs).length} / ${IP_DAYS.length} 篇日誌` : '';
@@ -4919,6 +4920,17 @@ FORMS.ipLog = f => {
   ipStampCheck(id, i, was); ipAnnounce(id); save(); render();
   toast(old ? '日誌已更新' : (ME.id === id ? '已交出日誌' : '已代填日誌'));
 };
+/* 刪掉一篇日誌。這一天的章會跟著掉（蓋章要任務全勾完「而且」有日誌），
+   連續收尾的火焰也會重算 —— 日誌本來就是收尾的唯一依據。 */
+ACT.ipLogDel = async el => {
+  const id = ipTargetId(), i = Number(el.dataset.i);
+  const logs = ipLogs(id); if (!logs[i]) return;
+  const d = ipDayOf(i, ipPr(id));
+  if (!(await askConfirm(`刪除 <b>${esc(uName(id))}</b> 的${d.w === 5 ? '結訓' : IP_WEEKS[d.w][0]}${d.label}收尾日誌？<br>這一天的章會收回，連續收尾的天數也會重算。`, '刪除日誌'))) return;
+  delete logs[i];
+  ipAnnounce(id); save(); render(); toast('已刪除這篇日誌');
+};
+
 FORMS.ipReply = f => {
   const id = ipTargetId(), i = Number(f.i.value), t = f.text.value.trim();
   if (!t) return toast('先寫回覆內容');
