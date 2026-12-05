@@ -624,3 +624,6 @@ a.lname{color:var(--slate)}
 /* 排班總表：院長與秘書劃掉的時段 */
 .board td.shut{background:var(--redbg)}
 .board td.shut .shutx{display:block;font-size:11px;font-weight:700;color:var(--hot);margin-bottom:2px}
+/* 排班月曆：有不開放時段的日子 */
+.day.shut{border-color:var(--hot)}
+.day .shutm{display:block;font-size:10.5px;font-weight:700;color:var(--hot);line-height:1.3;margin-top:1px}

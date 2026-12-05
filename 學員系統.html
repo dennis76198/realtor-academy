@@ -638,6 +638,9 @@ a.lname{color:var(--slate)}
 /* 排班總表：院長與秘書劃掉的時段 */
 .board td.shut{background:var(--redbg)}
 .board td.shut .shutx{display:block;font-size:11px;font-weight:700;color:var(--hot);margin-bottom:2px}
+/* 排班月曆：有不開放時段的日子 */
+.day.shut{border-color:var(--hot)}
+.day .shutm{display:block;font-size:10.5px;font-weight:700;color:var(--hot);line-height:1.3;margin-top:1px}
 
 </style>
 </head>
@@ -2822,7 +2825,8 @@ V.shifts = () => {
   const cell = d => {
     const ms = mine.filter(s => s.date === d), others = new Set(DB.shifts.filter(s => s.date === d && s.uid !== ME.id).map(s => s.uid)).size;
     const dow = parseYmd(d).getDay();
-    return `<button class="day${d === sel ? ' on' : ''}${dow === 0 || dow === 6 ? ' we' : ''}${d < TODAY_S ? ' past' : ''}" data-act="pickDay" data-d="${d}" aria-label="${mdw(d)}，我登記 ${ms.length} 段，其他 ${others} 人"><span class="dn">${parseYmd(d).getDate()}</span>${ms.map(s => `<span class="mine">${hm(s.start)}–${hm(s.end)}</span>`).join('')}${others ? `<span class="oth">另 ${others} 人</span>` : ''}</button>`;
+    const rs = shut.filter(r => r.rep === 'everyday' || (r.rep === 'date' ? r.date === d : r.rep === 'w' + dow));
+    return `<button class="day${d === sel ? ' on' : ''}${dow === 0 || dow === 6 ? ' we' : ''}${d < TODAY_S ? ' past' : ''}${rs.length ? ' shut' : ''}" data-act="pickDay" data-d="${d}" title="${rs.length ? esc('不開放：' + rs.map(r => hm(r.s) + '–' + hm(r.e)).join('、')) : ''}" aria-label="${mdw(d)}，我登記 ${ms.length} 段，其他 ${others} 人${rs.length ? '，有不開放的時段' : ''}"><span class="dn">${parseYmd(d).getDate()}</span>${ms.map(s => `<span class="mine">${hm(s.start)}–${hm(s.end)}</span>`).join('')}${rs.length ? `<span class="shutm">🚫 ${rs.map(r => hm(r.s) + '–' + hm(r.e)).join('、')}</span>` : ''}${others ? `<span class="oth">另 ${others} 人</span>` : ''}</button>`;
   };
   const slotBtns = s => canTouchShift(ME.id, s.date) ? `<button class="btn sm ghost" data-act="editShift" data-id="${s.id}">修改</button><button class="btn sm ghost danger" data-act="delShift" data-id="${s.id}">刪除</button>` : '';
   let panel;
@@ -2831,9 +2835,9 @@ V.shifts = () => {
     const ds = mine.filter(s => s.date === sel), dow = parseYmd(sel).getDay(), addable = canTouchShift(ME.id, sel);
     const who = DB.shifts.filter(s => s.date === sel && s.uid !== ME.id).sort((a, b) => a.start.localeCompare(b.start));
     panel = `<div class="card"><h3 style="font:700 20px/1.2 'Noto Serif TC',serif">${mdw(sel)}</h3>
-     <div style="margin-top:8px">${ds.map(s => `<div class="slot"><b class="nw">${s.start}–${s.end}</b><span class="mute">${hrs(s)} 小時</span><span style="margin-left:auto;display:flex;gap:4px">${slotBtns(s)}</span></div>`).join('') || '<p class="mute" style="font-size:14px">這天還沒登記</p>'}</div>
+     <div style="margin-top:8px">${ds.map(s => { const x = closedHit(s.date, s.start, s.end); return `<div class="slot"><b class="nw">${s.start}–${s.end}</b><span class="mute">${hrs(s)} 小時</span>${x ? `<span class="tag hot" title="${esc(closedLabel(x))}">不開放・請改掉</span>` : ''}<span style="margin-left:auto;display:flex;gap:4px">${slotBtns(s)}</span></div>`; }).join('') || '<p class="mute" style="font-size:14px">這天還沒登記</p>'}</div>
      ${addable ? `<form data-form="shift" style="display:grid;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><input type="hidden" name="date" value="${sel}">
-      <div class="pres">${S.blocks.map(b => `<button type="button" class="chip" data-act="preset" data-s="${b[0]}" data-e="${b[1]}">${hm(b[0])}–${hm(b[1])}</button>`).join('')}<button type="button" class="chip" data-act="preset" data-s="${S.from}" data-e="${S.to}">全天</button></div>
+      <div class="pres">${S.blocks.map(b => { const x = can(ME, 'admin') ? null : closedHit(sel, b[0], b[1]); return `<button type="button" class="chip" data-act="preset" data-s="${b[0]}" data-e="${b[1]}"${x ? ` disabled title="不開放：${esc(closedLabel(x))}"` : ''}>${hm(b[0])}–${hm(b[1])}</button>`; }).join('')}<button type="button" class="chip" data-act="preset" data-s="${S.from}" data-e="${S.to}"${can(ME, 'admin') || !closedHit(sel, S.from, S.to) ? '' : ' disabled title="這天有不開放的時段"'}>全天</button></div>
       <div class="grid2"><label class="f">開始<select name="start" id="shS">${timeOpts('13:00', S.from, S.to)}</select></label><label class="f">結束<select name="end" id="shE">${timeOpts('18:00', S.from, S.to)}</select></label></div>
       <label class="ck"><input type="checkbox" name="rep">${mLabel(mk)}每週${WD[dow]}都套用</label>
       <button class="btn pri">加入這段班</button></form>` : ''}
@@ -2853,11 +2857,19 @@ FORMS.shift = f => {
   const st = f.start.value, en = f.end.value, d0 = f.date.value;
   if (toMin(en) <= toMin(st)) return toast('結束時間要晚於開始時間');
   if (!canTouchShift(ME.id, d0)) return toast('登記已截止，需要異動請找秘書');
+  const boss = can(ME, 'admin');
+  const b0 = closedHit(d0, st, en);
+  if (b0 && !boss) return toast(`這段時間不開放排班：${closedLabel(b0)}`);
   const dates = f.rep.checked ? monthDays(d0.slice(0, 7)).filter(d => parseYmd(d).getDay() === parseYmd(d0).getDay() && canTouchShift(ME.id, d)) : [d0];
-  let add = 0, skip = 0;
-  dates.forEach(d => { if (clashOf(ME.id, d, st, en)) { skip++; return; } DB.shifts.push({ id: uid('s'), uid: ME.id, date: d, start: st, end: en }); add++; });
+  let add = 0, skip = 0, shut = 0;
+  dates.forEach(d => {
+    if (!boss && closedHit(d, st, en)) { shut++; return; }
+    if (clashOf(ME.id, d, st, en)) { skip++; return; }
+    DB.shifts.push({ id: uid('s'), uid: ME.id, date: d, start: st, end: en }); add++;
+  });
   save(); render();
-  toast(add ? `已登記 ${add} 天${skip ? `，${skip} 天與已登記時段重疊而略過` : ''}` : '這個時段和你已登記的班重疊');
+  toast(add ? `已登記 ${add} 天${skip ? `，${skip} 天重疊略過` : ''}${shut ? `，${shut} 天不開放排班` : ''}`
+    : shut ? '這幾天都不開放排班' : '這個時段和你已登記的班重疊');
 };
 
 /* ========== 排班大總表（全員可看；學員改自己的，院長、秘書改任何人的） ========== */
