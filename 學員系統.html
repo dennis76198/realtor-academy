@@ -3231,7 +3231,7 @@ function adPeople() {
   const selN = selectable.filter(u => UI.selU.has(u.id)).length;
   const dupes = (() => { const seen = new Set(), d = new Set(); DB.users.forEach(u => { if (seen.has(u.id)) d.add(u.id); seen.add(u.id); }); return d; })();
   const selBar = (selN || dupes.size) ? `<div class="row" style="gap:8px;align-items:center;margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)">
-     ${selN ? `<b>已選 ${selN} 人</b><button class="btn sm ghost danger" data-act="delSel">批次移除</button><button class="btn sm ghost" data-act="selNone">取消選取</button>` : ''}
+     ${selN ? `<b>已選 ${selN} 人</b><button class="btn sm" data-act="resetSel">批次重設密碼</button><button class="btn sm ghost danger" data-act="delSel">批次移除</button><button class="btn sm ghost" data-act="selNone">取消選取</button>` : ''}
      ${dupes.size ? `<span class="t-hot" style="font-size:14px;margin-left:auto">偵測到 ${dupes.size} 個重複編號</span><button class="btn sm" data-act="dedupe">清掉重複的列</button>` : ''}
    </div>` : '';
 
@@ -3341,6 +3341,55 @@ FORMS.rpw = async f => {
     <p class="mute" style="font-size:14px">這組密碼只會在這裡顯示一次，抄下來給本人。他登入後可以到「我的資料 → 修改密碼」自己換。</p>
     <div class="foot"><button class="btn pri" data-act="closeModal">好</button></div>`);
 };
+/* 依編號產生好記的初始密碼。Supabase 的長度下限是 6 且改不動，
+   所以不能用 4 位數；用「cch＋編號」每個人不同、唸得出來、也夠長。
+     2-017 → cch2017    A001 → ccha001 */
+const pwOfId = id => 'cch' + String(id).replace(/-/g, '').toLowerCase();
+
+ACT.resetSel = () => {
+  const ids = [...(UI.selU || [])].filter(id => id !== ME.id);
+  if (!ids.length) return toast('沒有選取任何人');
+  if (MODE !== 'live') return toast('目前不是雲端模式');
+  modal(`批次重設 ${ids.length} 人的密碼`, `<form data-form="rpwSel" style="display:grid;gap:12px">
+    <p class="mute" style="font-size:14px;margin:0">${ids.slice(0, 10).map(i => esc(uName(i))).join('、')}${ids.length > 10 ? ` …等 ${ids.length} 位` : ''}</p>
+    <label class="f">密碼規則<select name="mode" id="rsM">
+      ${opt('id', '依編號產生（例如 2-017 → ' + pwOfId('2-017') + '）', 'id')}
+      ${opt('rand', '每人一組隨機密碼（最安全）', 'id')}
+      ${opt('same', '全部用同一組密碼', 'id')}
+    </select></label>
+    <label class="f">同一組密碼要用什麼<input name="same" minlength="6" placeholder="至少 6 個字，只有上面選「同一組」時才會用到"></label>
+    <p class="mute" style="font-size:13px;margin:-4px 0 0">Supabase 規定密碼至少 6 個字，這個下限改不掉，所以沒辦法用 4 位數。<br>重設後舊密碼立刻失效，請確定名單正確。</p>
+    <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">開始重設</button></div></form>`, { wide: true });
+};
+FORMS.rpwSel = async f => {
+  const ids = [...(UI.selU || [])].filter(id => id !== ME.id);
+  const mode = f.mode.value, same = f.same.value.trim();
+  if (mode === 'same' && same.length < 6) return toast('同一組密碼至少 6 個字');
+
+  const t = document.createElement('div'); t.className = 'toast busy'; document.body.appendChild(t);
+  const done = [], bad = [];
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i], u = IX.u.get(id);
+    t.textContent = `重設中… ${i + 1} / ${ids.length}　${u ? u.name : id}`;
+    if (!u) { bad.push([id, '', '找不到這個人']); continue; }
+    if (!u._uuid) { bad.push([id, u.name, '還沒有雲端帳號']); continue; }
+    const want = mode === 'rand' ? '' : mode === 'same' ? same : pwOfId(id);
+    const r = await AUTH.resetPw(id, want);
+    if (r.ok) { u.pw = r.password; done.push([id, u.name, r.password]); }
+    else bad.push([id, u.name, r.msg]);
+  }
+  t.remove(); save(); closeModal();
+
+  UI.rpwDone = done;
+  modal('批次重設完成', `<p>成功 <b class="t-ok">${done.length}</b> 人${bad.length ? `，失敗 <b class="t-hot">${bad.length}</b> 人` : ''}。</p>
+    ${done.length ? `<p class="mute" style="font-size:14px;margin:6px 0 10px">這份清單只會出現這一次，先下載或複製起來。</p>
+    <div class="scroll" style="max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:10px"><table class="tbl"><thead><tr><th>編號</th><th>姓名</th><th>新密碼</th></tr></thead><tbody>${done.map(r => `<tr><td class="nw"><b>${esc(r[0])}</b></td><td class="nw">${esc(r[1])}</td><td class="nw" style="font-family:ui-monospace,monospace">${esc(r[2])}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${bad.length ? `<div class="syncerr" style="margin-top:10px"><b>這 ${bad.length} 位沒有改到，還是用舊密碼</b><br>${bad.map(r => `${esc(r[0])} ${esc(r[1])}：${esc(r[2])}`).join('<br>')}</div>` : ''}
+    <div class="foot"><button class="btn" data-act="closeModal">關閉</button>${done.length ? `<button class="btn" data-act="rpwCopy">複製成文字</button><button class="btn pri" data-act="rpwCsv">下載 CSV</button>` : ''}</div>`, { wide: true });
+};
+ACT.rpwCopy = () => copyText('編號\t姓名\t新密碼\n' + (UI.rpwDone || []).map(r => r.join('\t')).join('\n'));
+ACT.rpwCsv = () => saveText(`初始密碼_${TODAY_S}.csv`, toCSV([['編號', '姓名', '新密碼'], ...(UI.rpwDone || [])]));
+
 ACT.delUser = async el => { const u = U(el); const n = (IX.byUser.get(u.id) || []).length; if (await askConfirm(`移除 ${esc(u.name)}（${esc(u.id)}）？${n ? `他的 ${n} 件案件與排班也會一起刪除，` : ''}這個動作無法復原。`, '移除')) { if (u._uuid) SYNC.toDelete.add(u._uuid); if (u.isLeader) dropLeader(u); DB.users = DB.users.filter(x => x !== u); DB.listings = DB.listings.filter(l => l.uid !== u.id); DB.shifts = DB.shifts.filter(s => s.uid !== u.id); save(); render(); toast('已移除'); } };
 function nextId(role, co) {
   if (role === 'student') { const n = co.replace('c', ''); const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(n + '-')).map(u => Number(u.id.split('-')[1]) || 0)); return `${n}-${String(max + 1).padStart(3, '0')}`; }
