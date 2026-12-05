@@ -323,6 +323,7 @@ function migrate(d) {
   if (!d.library) d.library = seedLibrary();
   if (!d.groupPlan) d.groupPlan = {};
   if (!d.lic) d.lic = [];
+  if (!d.intern) d.intern = { members: {}, progress: {}, checks: {}, logs: {}, feed: [], cheers: [], likes: {} };
   if (d.settings && d.settings.shift && !d.settings.shift.closed) d.settings.shift.closed = [];
   return d;
 }

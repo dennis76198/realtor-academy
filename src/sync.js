@@ -55,7 +55,8 @@ SYNC.pull = async function () {
   this._pulling = true;
   this.mark('pulling');
   try {
-    const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv, se] = await Promise.all([
+    const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv, se,
+      im, ig, ic2, il, if2, ik, ih] = await Promise.all([
       c.from('cohorts').select('*'),
       c.from('groups').select('*'),
       c.from('profiles').select('*'),
@@ -76,6 +77,15 @@ SYNC.pull = async function () {
       c.from('attendance').select('*'),
       c.from('course_reviewed').select('*'),
       c.from('settings').select('*'),
+      /* 店內實習。14_intern.sql 還沒跑的話這幾張表不存在 —— 不放進下面的
+         錯誤檢查，否則整個系統在跑 SQL 之前都開不起來。 */
+      c.from('intern_members').select('*'),
+      c.from('intern_progress').select('*'),
+      c.from('intern_checks').select('*'),
+      c.from('intern_logs').select('*'),
+      c.from('intern_feed').select('*'),
+      c.from('intern_feed_likes').select('*'),
+      c.from('intern_cheers').select('*'),
     ]);
     for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv]) {
       if (r.error) { const e = new Error(r.error.message); e.code = r.error.code; throw e; }
@@ -205,6 +215,28 @@ SYNC.pull = async function () {
     DB.reviewed = {};
     rv.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (DB.reviewed[r.course_id] ||= []).push(n); });
 
+    /* 店內實習。資料表還沒建就保持本機那份，不要把畫面清空。 */
+    if (!im.error) {
+      const N = u => U2N.get(u) || '';
+      const ip = { members: {}, progress: {}, checks: {}, logs: {}, feed: [], cheers: [], likes: {} };
+      (im.data || []).forEach(r => { const n = N(r.profile_id); if (n) ip.members[n] = { mentor: N(r.mentor_id), start: r.start_date || '', status: r.status || 'active' }; });
+      (ig.data || []).forEach(r => { const n = N(r.intern_id); if (n) ip.progress[n] = { tasks: r.tasks || {}, ann: r.ann || {}, track: r.track || '', focus: r.focus || [], motto: r.motto || '' }; });
+      (ic2.data || []).forEach(r => { const n = N(r.intern_id); if (n) ip.checks[n] = { items: r.checks || {}, notes: r.notes || {} }; });
+      (il.data || []).forEach(r => {
+        const n = N(r.intern_id); if (!n) return;
+        (ip.logs[n] || (ip.logs[n] = {}))[r.day] = {
+          nums: r.nums || {}, did: r.did || '', stuck: r.stuck || '', nxt: r.nxt || '',
+          card: r.card, at: r.updated_at || r.created_at,
+          reply: r.reply ? { ...r.reply, by: N(r.reply.by) || r.reply.by } : undefined
+        };
+      });
+      ip.feed = (if2.data || []).map(r => ({ id: r.id, who: N(r.who), kind: r.kind, body: r.body, at: r.created_at }))
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      (ik.data || []).forEach(r => { const n = N(r.user_id); if (n) (ip.likes[r.feed_id] || (ip.likes[r.feed_id] = [])).push(n); });
+      ip.cheers = (ih.data || []).map(r => ({ id: r.id, to: N(r.to_id), from: N(r.from_id), sticker: r.sticker, body: r.body || '', at: r.created_at }));
+      DB.intern = ip;
+    }
+
     reindex();
     this._snap = this.snapshot();
     this.on = true;
@@ -235,7 +267,7 @@ SYNC.pull = async function () {
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
 SYNC.snapshot = function () {
   return JSON.parse(JSON.stringify({
-    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings,
+    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings, intern: DB.intern,
     listings: DB.listings, shifts: DB.shifts, posts: DB.posts,
     courses: DB.courses, library: DB.library, attend: DB.attend, reviewed: DB.reviewed
   }));
@@ -518,6 +550,81 @@ SYNC.push = async function () {
         uploaded_by: N2U.get(x.by) || null, created_at: x.at
       }));
       if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
+    }
+
+    /* ── 店內實習 ───────────────────────────────────
+       寫入權限跟畫面上一致：名冊只有院長與秘書；進度與日誌是本人或幹部；
+       檢核是店長或帶他的師父。這裡先擋一次，不要送出注定被 RLS 退回的列。 */
+    if (JSON.stringify(prev.intern) !== JSON.stringify(now.intern)) {
+      const A = prev.intern || {}, B = now.intern || {};
+      const U = n => N2U.get(n) || null;
+      const diff = (a, b) => JSON.stringify(a || null) !== JSON.stringify(b || null);
+      const mentorOf = n => ((B.members || {})[n] || {}).mentor;
+      const mayCheck = n => amAdmin || mentorOf(n) === ME.id;
+
+      if (amAdmin) {
+        for (const n of Object.keys(B.members || {})) {
+          if (!diff((A.members || {})[n], B.members[n])) continue;
+          const uid2 = U(n); if (!uid2) continue;
+          const m = B.members[n];
+          const r = await c.from('intern_members').upsert({ profile_id: uid2, mentor_id: U(m.mentor), start_date: m.start || null, status: m.status || 'active' });
+          if (r.error) throw new Error('實習名冊：' + r.error.message);
+        }
+        const gone = Object.keys(A.members || {}).filter(n => !(B.members || {})[n]).map(U).filter(Boolean);
+        if (gone.length) { const r = await c.from('intern_members').delete().in('profile_id', gone); if (r.error) throw new Error('移出實習名冊：' + r.error.message); }
+      }
+
+      for (const n of Object.keys(B.progress || {})) {
+        if (!diff((A.progress || {})[n], B.progress[n])) continue;
+        if (!amStaff && n !== ME.id) continue;
+        const uid2 = U(n); if (!uid2) continue;
+        const g = B.progress[n];
+        const r = await c.from('intern_progress').upsert({ intern_id: uid2, tasks: g.tasks || {}, ann: g.ann || {}, track: g.track || null, focus: g.focus || [], motto: g.motto || null, updated_at: new Date().toISOString() });
+        if (r.error) throw new Error('實習進度：' + r.error.message);
+      }
+
+      for (const n of Object.keys(B.checks || {})) {
+        if (!diff((A.checks || {})[n], B.checks[n])) continue;
+        if (!mayCheck(n)) continue;
+        const uid2 = U(n); if (!uid2) continue;
+        const k = B.checks[n];
+        const r = await c.from('intern_checks').upsert({ intern_id: uid2, checks: k.items || {}, notes: k.notes || {}, updated_at: new Date().toISOString() });
+        if (r.error) throw new Error('實習檢核：' + r.error.message);
+      }
+
+      for (const n of Object.keys(B.logs || {})) {
+        if (!amStaff && n !== ME.id) continue;
+        const uid2 = U(n); if (!uid2) continue;
+        for (const day of Object.keys(B.logs[n])) {
+          const lo = B.logs[n][day];
+          if (!diff(((A.logs || {})[n] || {})[day], lo)) continue;
+          const r = await c.from('intern_logs').upsert({
+            intern_id: uid2, day: Number(day), nums: lo.nums || {}, did: lo.did || null,
+            stuck: lo.stuck || null, nxt: lo.nxt || null, card: lo.card ?? null,
+            reply: lo.reply ? { ...lo.reply, by: U(lo.reply.by) || lo.reply.by } : null,
+            updated_at: new Date().toISOString()
+          });
+          if (r.error) throw new Error('實習日誌：' + r.error.message);
+        }
+      }
+
+      /* 動態與鼓勵只會新增，不會改內容 */
+      const hadF = new Set((A.feed || []).map(x => x.id));
+      const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: x.at }));
+      if (newF.length) { const r = await c.from('intern_feed').upsert(newF); if (r.error) throw new Error('實習動態：' + r.error.message); }
+      const hadC = new Set((A.cheers || []).map(x => x.id));
+      const newC = (B.cheers || []).filter(x => !hadC.has(x.id) && x.from === ME.id && U(x.to)).map(x => ({ id: x.id, to_id: U(x.to), from_id: U(x.from), sticker: x.sticker, body: x.body || null, created_at: x.at }));
+      if (newC.length) { const r = await c.from('intern_cheers').upsert(newC); if (r.error) throw new Error('實習鼓勵：' + r.error.message); }
+
+      /* 讚：資料庫規則是一人一列，所以只動自己那幾列 */
+      if (myUid) {
+        const mineOf = o => new Set(Object.keys(o.likes || {}).filter(f => (o.likes[f] || []).includes(ME.id)));
+        const a = mineOf(A), b = mineOf(B);
+        const add = [...b].filter(x => !a.has(x)).map(f => ({ feed_id: f, user_id: myUid }));
+        const del = [...a].filter(x => !b.has(x));
+        if (add.length) { const r = await c.from('intern_feed_likes').upsert(add); if (r.error) throw new Error('實習動態按讚：' + r.error.message); }
+        if (del.length) { const r = await c.from('intern_feed_likes').delete().eq('user_id', myUid).in('feed_id', del); if (r.error) throw new Error('取消按讚：' + r.error.message); }
+      }
     }
 
     /* 設定：只有院長與秘書改得動（資料庫規則也是 is_admin） */

@@ -3,6 +3,7 @@ const UI = { compose: null, menu: false, drawer: null, open: {} };
 const V = {}, AFTER = {}, ACT = {}, CHG = {}, INP = {}, FORMS = {};
 const ICON = {
   home: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
+  intern: 'M5 3h11l3 3v15H5zM9 8h6M9 12h6M9 16h3',
   cases: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
   review: 'M4 5h16v11H9l-5 4zM8.5 10.5l2.2 2.2 4.8-4.8',
   reports: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
@@ -108,6 +109,7 @@ const NAV = [
   ['board', '排班總表', () => true],
   ['courses', '課程教材', () => true],
   ['lic', '營業員課程', () => true],
+  ['intern', '店內實習', u => ipJoined(u) || can(u, 'review')],
   ['admin', '後台管理', u => can(u, 'adminView')],
   ['me', '我的資料', () => true]
 ];
