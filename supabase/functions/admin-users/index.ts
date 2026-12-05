@@ -147,7 +147,7 @@ Deno.serve(async (req) => {
 
     // 可以指定密碼（秘書想統一設定時用），沒指定就配發隨機的
     const want = typeof body.password === 'string' ? body.password.trim() : '';
-    if (want && want.length < 6) return json({ error: '密碼至少 6 個字' }, 400);
+    if (want && want.length < 4) return json({ error: '密碼至少 4 個字' }, 400);
     const password = want || newPassword();
     const { error } = await admin.auth.admin.updateUserById(p.id, { password });
     if (error) return json({ error: error.message }, 400);
