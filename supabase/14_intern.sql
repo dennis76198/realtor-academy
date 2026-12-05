@@ -12,20 +12,6 @@
 -- 沒辦法分開，所以 intern_progress 與 intern_checks 一定要分開。
 -- 同理，動態的「讚」另開一張 intern_feed_likes，否則按讚等於可以改內文。
 
--- ───────────────────────── 判斷用的小函式 ─────────────────────────
-
--- 這個人是不是我帶的實習生
-create or replace function is_intern_mentor(target uuid) returns boolean
-  language sql stable security definer set search_path = public as
-$$ select exists (select 1 from intern_members m
-                  where m.profile_id = target and m.mentor_id = auth.uid()) $$;
-
--- 我有沒有參與店內實習（實習生本人，或幹部）
-create or replace function in_intern_program() returns boolean
-  language sql stable security definer set search_path = public as
-$$ select is_staff() or exists (select 1 from intern_members m
-                                where m.profile_id = auth.uid()) $$;
-
 -- ───────────────────────── 資料表 ─────────────────────────
 
 -- 名冊。誰在實習、誰帶他。只有院長與秘書能改。
@@ -98,6 +84,20 @@ create table if not exists intern_cheers (
 create index if not exists intern_logs_intern_idx  on intern_logs(intern_id);
 create index if not exists intern_feed_at_idx      on intern_feed(created_at desc);
 create index if not exists intern_cheers_to_idx    on intern_cheers(to_id);
+
+-- ───────────── 判斷用的小函式（一定要排在建表之後）─────────────
+
+-- 這個人是不是我帶的實習生
+create or replace function is_intern_mentor(target uuid) returns boolean
+  language sql stable security definer set search_path = public as
+$$ select exists (select 1 from intern_members m
+                  where m.profile_id = target and m.mentor_id = auth.uid()) $$;
+
+-- 我有沒有參與店內實習（實習生本人，或幹部）
+create or replace function in_intern_program() returns boolean
+  language sql stable security definer set search_path = public as
+$$ select is_staff() or exists (select 1 from intern_members m
+                                where m.profile_id = auth.uid()) $$;
 
 -- ───────────────────────── RLS ─────────────────────────
 

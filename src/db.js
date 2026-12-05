@@ -112,6 +112,27 @@ const AUTH = {
 /* 批次建立雲端帳號。service_role 在 Edge Function 裡，不會進瀏覽器；
    那支函式也會先確認呼叫者確實是院長或秘書。
    回傳 { ok, created:[{student_no,name,email,password}], failed:[...] } */
+/* 重設某個人的密碼。一定要走 Edge Function —— 改別人的密碼需要
+   service_role，那把鑰匙只在伺服器端。pw 留空就由伺服器配發隨機密碼。 */
+AUTH.resetPw = async function (studentNo, pw) {
+  const c = SB.client();
+  if (!c) return { ok: false, msg: '雲端連線尚未就緒' };
+  const { data } = await c.auth.getSession();
+  if (!data?.session) return { ok: false, msg: '尚未登入' };
+  try {
+    const res = await fetch(SB.url + '/functions/v1/admin-users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token },
+      body: JSON.stringify({ action: 'reset', student_no: studentNo, password: pw || undefined })
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, msg: j.error || ('HTTP ' + res.status) };
+    return { ok: true, password: j.password, name: j.name };
+  } catch (e) {
+    return { ok: false, msg: e.message || String(e) };
+  }
+};
+
 AUTH.createUsers = async function (list) {
   const c = SB.client();
   if (!c) return { ok: false, msg: '雲端連線尚未就緒' };

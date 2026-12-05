@@ -148,7 +148,30 @@ FORMS.mkLeader = f => {
 CHG.uCo = async el => { const u = U(el); if (u.isLeader && !(await askConfirm(`${esc(u.name)} 是組長，換梯次會一起移動「${esc(u.groupName)}」的組員嗎？選「取消」則不變更。`, '一起移動', false))) { render(); return; } const old = u.id; u.cohort = el.value; if (u.isLeader) DB.users.forEach(m => { if (m.leaderId === old) m.cohort = el.value; }); else u.leaderId = null; DB.listings.forEach(l => { const o = IX.u.get(l.uid); if (o) l.cohort = o.cohort; }); save(); render(); };
 CHG.uGrp = el => { const u = U(el); u.leaderId = el.value || null; save(); toast(el.value ? `已分到 ${IX.u.get(el.value).groupName}` : '已設為未分組'); };
 ACT.resetPw = el => { const u = U(el); modal('重設密碼', `<form data-form="rpw" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}（${esc(u.id)}）</p><label class="f">新密碼<input name="pw" id="rpwI" required minlength="4" value="1234"></label><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">重設</button></div></form>`); };
-FORMS.rpw = f => { IX.u.get(f.id.value).pw = f.pw.value; save(); closeModal(); toast('已重設密碼，請轉告本人'); };
+/* ⚠️ 這裡原本只改 u.pw —— 那是示範模式用的本機欄位，雲端的密碼
+   完全沒動。畫面跳「已重設密碼」，本人卻怎麼登都進不去。
+   雲端模式一定要走 Edge Function，改別人的密碼需要 service_role。 */
+FORMS.rpw = async f => {
+  const u = IX.u.get(f.id.value); if (!u) return;
+  const pw = f.pw.value;
+  if (MODE !== 'live') { u.pw = pw; save(); closeModal(); return toast('已重設密碼，請轉告本人'); }
+  if (!u._uuid) { closeModal(); return toast('這個人還沒有雲端帳號，請先按「建立登入帳號」'); }
+
+  const btn = f.querySelector('button.pri'); if (btn) { btn.disabled = true; btn.textContent = '重設中…'; }
+  const r = await AUTH.resetPw(u.id, pw);
+  if (!r.ok) {
+    if (btn) { btn.disabled = false; btn.textContent = '重設'; }
+    return modal('重設失敗', `<div class="syncerr">${esc(r.msg)}</div>
+      <p style="font-size:14px;margin-top:10px">密碼沒有改動，本人還是用舊的。把上面這段訊息給工程師。</p>
+      <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+  }
+  u.pw = r.password || pw;
+  save();
+  modal('密碼已重設', `<p>${esc(u.name)}（${esc(u.id)}）的新密碼：</p>
+    <p style="font:700 28px/1.3 ui-monospace,monospace;letter-spacing:.08em;margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:10px;text-align:center">${esc(r.password || pw)}</p>
+    <p class="mute" style="font-size:14px">這組密碼只會在這裡顯示一次，抄下來給本人。他登入後可以到「我的資料 → 修改密碼」自己換。</p>
+    <div class="foot"><button class="btn pri" data-act="closeModal">好</button></div>`);
+};
 ACT.delUser = async el => { const u = U(el); const n = (IX.byUser.get(u.id) || []).length; if (await askConfirm(`移除 ${esc(u.name)}（${esc(u.id)}）？${n ? `他的 ${n} 件案件與排班也會一起刪除，` : ''}這個動作無法復原。`, '移除')) { if (u._uuid) SYNC.toDelete.add(u._uuid); if (u.isLeader) dropLeader(u); DB.users = DB.users.filter(x => x !== u); DB.listings = DB.listings.filter(l => l.uid !== u.id); DB.shifts = DB.shifts.filter(s => s.uid !== u.id); save(); render(); toast('已移除'); } };
 function nextId(role, co) {
   if (role === 'student') { const n = co.replace('c', ''); const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(n + '-')).map(u => Number(u.id.split('-')[1]) || 0)); return `${n}-${String(max + 1).padStart(3, '0')}`; }
