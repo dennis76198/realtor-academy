@@ -4584,9 +4584,8 @@ const ipSeal = (id, cls) => `<span class="ip-seal ${cls || ''}" aria-hidden="tru
 const IP_FLAME = `<svg viewBox="0 0 52 64" aria-hidden="true"><path d="M26 2c4 12 18 18 18 36a18 18 0 0 1-36 0c0-9 5-14 8-20 1 6 4 9 7 10-2-10 0-19 3-26z" fill="currentColor"/></svg>`;
 
 const ipViewId = () => {
-  if (UI.ipView && ipDB().members[UI.ipView]) return UI.ipView;
-  if (ipJoined(ME)) return ME.id;
-  return ipInterns()[0] || null;
+  if (UI.ipView && IX.u.get(UI.ipView) && isStu(IX.u.get(UI.ipView))) return UI.ipView;
+  return isStu(ME) ? ME.id : null;        // 幹部要自己點，不預設任何人
 };
 
 V.intern = () => {
@@ -4594,8 +4593,13 @@ V.intern = () => {
   const id = ipViewId();
   const sub = mine ? '每天把任務勾完、交出收尾日誌，就蓋一枚章。22 天蓋滿就結訓。' : '看實習生的護照、確認每週檢核、回覆收尾日誌。';
   let h = ipStaff() ? ipRoster(id) : '';
-  h += id ? ipPassport(id)
-    : `<section class="card empty"><b>還沒有實習生</b><p class="mute" style="margin-top:6px">${ipAdmin() ? '在上面的名單區新增，實習生就會看到自己的護照。' : '請院長或秘書把你加進實習名冊。'}</p></section>`;
+  if (id) {
+    h += ipStaff() && !isStu(ME)
+      ? `<div class="row" style="gap:10px;align-items:center;margin:6px 0 2px"><button class="btn sm" data-act="ipBack">‹ 回名單</button><span class="mute" style="font-size:14px">正在看 <b style="color:var(--ink)">${esc(uName(id))}</b>（${esc(id)}）的護照</span></div>` + ipPassport(id)
+      : ipPassport(id);
+  } else if (!ipStaff()) {
+    h += `<section class="card empty"><b>你還不是實習生</b><p class="mute" style="margin-top:6px">這一頁是給學員用的。</p></section>`;
+  }
   return ph('實習護照', sub) + `<div class="ip">${h}</div>`;
 };
 
@@ -4629,7 +4633,7 @@ function ipRoster(sel) {
   }).join('');
 
   return `<section style="margin-bottom:18px"><h3 class="h3">實習生 <span class="mute">${ids.length} 位</span></h3>
-    <p class="mute" style="font-size:13.5px;margin:4px 0 0">每位學員都有自己的實習護照。師父在「後台管理 → 人員與角色」的<b>實習師父</b>欄指定，只有院長與秘書能改。</p>
+    <p class="mute" style="font-size:13.5px;margin:4px 0 0">每位學員都有自己的實習護照。展開梯次後按「看護照」就能進去${sel ? '' : '；目前還沒選任何人'}。<br>師父在「後台管理 → 人員與角色」的<b>實習師父</b>欄指定，只有院長與秘書能改。</p>
     ${body || '<p class="mute">還沒有學員。</p>'}</section>`;
 }
 ACT.ipOpenCo = el => { const k = el.dataset.k; UI.ipOpen[k] = !UI.ipOpen[k]; render(); };
@@ -4787,6 +4791,7 @@ function ipFlip(id, i) {
 }
 
 ACT.ipPick = el => { UI.ipView = el.dataset.id; UI.ipDay = null; render(); };
+ACT.ipBack = () => { UI.ipView = null; UI.ipDay = null; render(); scrollTo(0, 0); };
 ACT.ipDayGo = el => { UI.ipDay = Number(el.dataset.i); render(); };
 ACT.ipToday = () => { UI.ipDay = null; render(); };
 ACT.ipStepDay = el => {
