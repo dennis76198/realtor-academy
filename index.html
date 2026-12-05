@@ -3233,7 +3233,7 @@ function adPeople() {
   const selN = selectable.filter(u => UI.selU.has(u.id)).length;
   const dupes = (() => { const seen = new Set(), d = new Set(); DB.users.forEach(u => { if (seen.has(u.id)) d.add(u.id); seen.add(u.id); }); return d; })();
   const selBar = (selN || dupes.size) ? `<div class="row" style="gap:8px;align-items:center;margin-bottom:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)">
-     ${selN ? `<b>已選 ${selN} 人</b><button class="btn sm" data-act="resetSel">批次重設密碼</button><button class="btn sm ghost danger" data-act="delSel">批次移除</button><button class="btn sm ghost" data-act="selNone">取消選取</button>` : ''}
+     ${selN ? `<b>已選 ${selN} 人</b><button class="btn sm" data-act="mentorSel">批次指定師父</button><button class="btn sm" data-act="resetSel">批次重設密碼</button><button class="btn sm ghost danger" data-act="delSel">批次移除</button><button class="btn sm ghost" data-act="selNone">取消選取</button>` : ''}
      ${dupes.size ? `<span class="t-hot" style="font-size:14px;margin-left:auto">偵測到 ${dupes.size} 個重複編號</span><button class="btn sm" data-act="dedupe">清掉重複的列</button>` : ''}
    </div>` : '';
 
@@ -3350,6 +3350,29 @@ FORMS.rpw = async f => {
    所以不能用 4 位數；用「cch＋編號」每個人不同、唸得出來、也夠長。
      2-017 → cch2017    A001 → ccha001 */
 const pwOfId = id => 'cch' + String(id).replace(/-/g, '').toLowerCase();
+
+/* 33 位學員一個一個選師父太慢。只動學員，幹部沒有師父這回事。 */
+ACT.mentorSel = () => {
+  const ids = [...(UI.selU || [])].filter(id => { const u = IX.u.get(id); return u && isStu(u); });
+  if (!ids.length) return toast('沒有選到學員（師父只設定給學員）');
+  const tas = DB.users.filter(u => u.role === 'ta' || u.role === 'dean' || u.role === 'secretary');
+  if (!tas.length) return toast('還沒有助教可以當師父');
+  modal(`替 ${ids.length} 位指定實習師父`, `<form data-form="mentorSel" style="display:grid;gap:12px">
+    <p class="mute" style="font-size:14px;margin:0">${ids.slice(0, 12).map(i => esc(uName(i))).join('、')}${ids.length > 12 ? ` …等 ${ids.length} 位` : ''}</p>
+    <label class="f">師父<select name="mentor">${opt('', '清除師父（改回未指定）', '')}${tas.map(u => opt(u.id, `${u.name}（${roleName(u)}）`, '')).join('')}</select></label>
+    <p class="mute" style="font-size:13px;margin:-4px 0 0">師父可以按自己帶的這幾位的每週檢核、回覆他們的收尾日誌。原本設過師父的人會被覆蓋。</p>
+    <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">套用</button></div></form>`, { wide: true });
+};
+FORMS.mentorSel = f => {
+  const ids = [...(UI.selU || [])].filter(id => { const u = IX.u.get(id); return u && isStu(u); });
+  const m = f.mentor.value, db = ipDB();
+  ids.forEach(id => {
+    const row = db.members[id] || (db.members[id] = { mentor: '', start: '', status: 'active' });
+    row.mentor = m;
+  });
+  save(); closeModal(); render();
+  toast(m ? `${ids.length} 位的師父已設為 ${uName(m)}` : `已清除 ${ids.length} 位的師父`);
+};
 
 ACT.resetSel = () => {
   const ids = [...(UI.selU || [])].filter(id => id !== ME.id);
