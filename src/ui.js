@@ -109,7 +109,7 @@ const NAV = [
   ['board', '排班總表', () => true],
   ['courses', '課程教材', () => true],
   ['lic', '營業員課程', () => true],
-  ['intern', '店內實習', u => ipJoined(u) || can(u, 'review')],
+  ['intern', '店內實習', u => isStu(u) || can(u, 'review')],
   ['admin', '後台管理', u => can(u, 'adminView')],
   ['me', '我的資料', () => true]
 ];

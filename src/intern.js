@@ -115,13 +115,16 @@ const ipDB = () => (DB.intern || (DB.intern = { members: {}, progress: {}, check
 const ipPr = id => (ipDB().progress[id] || (ipDB().progress[id] = { tasks: {}, ann: {}, focus: [] }));
 const ipCk = id => (ipDB().checks[id] || (ipDB().checks[id] = { items: {}, notes: {} }));
 const ipLogs = id => (ipDB().logs[id] || (ipDB().logs[id] = {}));
-const ipInterns = () => Object.keys(ipDB().members).filter(id => IX.u.get(id)).sort((a, b) => a.localeCompare(b));
+/* 每位學員都有自己的護照，不用先被加進名冊。
+   intern_members 現在只記一件事：誰帶他（師父在後台 → 人員與角色設定）。 */
+const ipInterns = () => DB.users.filter(isStu).map(u => u.id).sort((a, b) => a.localeCompare(b));
+const ipMentorOf = id => (ipDB().members[id] || {}).mentor || '';
 /* 師父＝助教、店長＝院長與秘書。沒有另一套身分。 */
 const ipStaff = () => can(ME, 'review');            // 院長、秘書、助教
 const ipAdmin = () => can(ME, 'admin');             // 院長、秘書
-const ipIsMentor = id => (ipDB().members[id] || {}).mentor === ME.id;
+const ipIsMentor = id => ipMentorOf(id) === ME.id;
 const ipCanCheck = id => ipAdmin() || ipIsMentor(id);
-const ipJoined = u => !!ipDB().members[u.id];
+const ipJoined = u => isStu(u);
 const ipLv = xp => { let n = 0; IP_LEVELS.forEach((l, i) => { if (xp >= l[0]) n = i; }); return { n: n + 1, title: IP_LEVELS[n][1], lo: IP_LEVELS[n][0], hi: (IP_LEVELS[n + 1] || [null])[0] }; };
 const ipAgo = iso => {
   if (!iso) return '';
@@ -213,11 +216,11 @@ V.intern = () => {
   return ph('店內實習', sub) + `<div class="ip">${h}</div>`;
 };
 
-/* 幹部：實習生一覽 ＋ 名單維護 */
+/* 幹部：實習生一覽，依梯次收合 */
 function ipRoster(sel) {
   const ids = ipInterns();
-  const cards = ids.map(id => {
-    const c = ipCtx(id), d = ipDayOf(c.cur, c.pr), mt = c.mem.mentor;
+  const card = id => {
+    const c = ipCtx(id), d = ipDayOf(c.cur, c.pr), mt = ipMentorOf(id);
     return `<article class="card" style="display:grid;gap:10px">
       <div class="row" style="gap:10px;align-items:center">${ipSeal(id)}<div style="flex:1">
         <b style="font-size:17px">${esc(uName(id))}</b> <span class="mute" style="font-size:13px">${esc(id)}</span>
@@ -226,25 +229,27 @@ function ipRoster(sel) {
       <div class="ip-prog"><i style="width:${Math.round(c.stampN / IP_DAYS.length * 100)}%"></i></div>
       <div style="font-size:14px">目前：${c.cur === IP_DAYS.length - 1 && c.stampN === IP_DAYS.length ? '已結訓' : `${d.w === 5 ? '結訓' : IP_WEEKS[d.w][0]}${d.label}「${esc(d.title)}」`}・已蓋 ${c.stampN} / ${IP_DAYS.length} 枚</div>
       <div class="row" style="gap:6px;flex-wrap:wrap">${c.waitCheck.length ? `<span class="tag hot">待檢核：${c.waitCheck.map(w => w === 5 ? '結訓' : IP_WEEKS[w][0]).join('、')}</span>` : ''}${c.waitReply ? `<span class="tag">${c.waitReply} 篇日誌待回覆</span>` : ''}</div>
-      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm ${id === sel ? 'pri' : ''}" data-act="ipPick" data-id="${esc(id)}">看護照</button>${ipAdmin() ? `<select data-chg="ipMentor" data-id="${esc(id)}" aria-label="${esc(uName(id))}的師父" style="min-width:8em">${opt('', '未指定師父', mt || '')}${DB.users.filter(u => u.role === 'ta' || u.role === 'dean' || u.role === 'secretary').map(u => opt(u.id, u.name, mt || '')).join('')}</select><button class="btn sm ghost danger" data-act="ipDel" data-id="${esc(id)}">移出名單</button>` : ''}</div>
+      <div class="row" style="gap:8px"><button class="btn sm ${id === sel ? 'pri' : ''}" data-act="ipPick" data-id="${esc(id)}">看護照</button></div>
     </article>`;
+  };
+
+  if (!UI.ipOpen) { const c0 = DB.cohorts.slice().sort((a, b) => b.start.localeCompare(a.start))[0]; UI.ipOpen = c0 ? { [c0.id]: true } : {}; }
+  const cos = DB.cohorts.slice().sort((a, b) => b.start.localeCompare(a.start));
+  const body = cos.map(co => {
+    const list = ids.filter(id => (IX.u.get(id) || {}).cohort === co.id);
+    if (!list.length) return '';
+    const open = !!UI.ipOpen[co.id];
+    const n = list.filter(id => ipCtx(id).stampN > 0).length;
+    return `<div style="margin-top:10px"><button class="exp" data-act="ipOpenCo" data-k="${esc(co.id)}" aria-expanded="${open}">${open ? '−' : '+'} <b>${esc(co.name)}</b></button>
+      <span class="mute" style="font-size:13px"> ${list.length} 位・${n} 位已開始</span>
+      ${open ? `<div class="grid2" style="align-items:start;margin-top:8px">${list.map(card).join('')}</div>` : ''}</div>`;
   }).join('');
 
-  const pool = DB.users.filter(u => isStu(u) && !ipDB().members[u.id]).sort((a, b) => a.id.localeCompare(b.id));
-  const tas = DB.users.filter(u => u.role === 'ta' || u.role === 'dean' || u.role === 'secretary');
-  const add = ipAdmin() ? `<form class="card" data-form="ipAdd" style="margin-top:14px">
-    <b>加入實習名冊</b>
-    <p class="mute" style="font-size:13.5px;margin:6px 0 10px">實習生就是現有的學員，不用另外開帳號。師父從助教裡面挑。</p>
-    <div class="grid2">
-      <label class="f">學員<select name="uid" required>${opt('', pool.length ? '請選擇' : '所有學員都加入了', '')}${pool.map(u => opt(u.id, `${u.name}（${u.id}${u.cohort ? '・' + coName(u.cohort) : ''}）`, '')).join('')}</select></label>
-      <label class="f">師父<select name="mentor">${opt('', '未指定', '')}${tas.map(u => opt(u.id, `${u.name}（${roleName(u)}）`, '')).join('')}</select></label>
-      <label class="f">開始日<input type="date" name="start" value="${esc(TODAY_S)}"></label>
-      <label class="f" style="align-self:end"><button class="btn pri" ${pool.length ? '' : 'disabled'}>加入</button></label>
-    </div></form>` : '';
-
   return `<section style="margin-bottom:18px"><h3 class="h3">實習生 <span class="mute">${ids.length} 位</span></h3>
-    ${ids.length ? `<div class="grid2" style="align-items:start">${cards}</div>` : '<p class="mute">還沒有人在實習名冊裡。</p>'}${add}</section>`;
+    <p class="mute" style="font-size:13.5px;margin:4px 0 0">每位學員都有自己的實習護照。師父在「後台管理 → 人員與角色」的<b>實習師父</b>欄指定，只有院長與秘書能改。</p>
+    ${body || '<p class="mute">還沒有學員。</p>'}</section>`;
 }
+ACT.ipOpenCo = el => { const k = el.dataset.k; UI.ipOpen[k] = !UI.ipOpen[k]; render(); };
 
 function ipPassport(id) {
   const c = ipCtx(id), isMe = ME.id === id, canEdit = isMe || ipStaff();
@@ -478,20 +483,10 @@ ACT.ipLike = el => {
   L[fid] = a.includes(ME.id) ? a.filter(x => x !== ME.id) : a.concat(ME.id);
   save(); render();
 };
-FORMS.ipAdd = f => {
-  const u = f.uid.value; if (!u) return toast('請選擇學員');
-  ipDB().members[u] = { mentor: f.mentor.value || '', start: f.start.value || '', status: 'active' };
-  ipPr(u); ipCk(u);
-  save(); render(); toast(`${uName(u)} 已加入實習名冊`);
+/* 師父在後台 → 人員與角色那一欄指定。名冊那一列沒有就補一列。 */
+CHG.ipMentor = el => {
+  const id = el.dataset.id, db = ipDB();
+  const m = db.members[id] || (db.members[id] = { mentor: '', start: '', status: 'active' });
+  m.mentor = el.value;
+  save(); toast(el.value ? `師父已設為 ${uName(el.value)}` : '已取消師父');
 };
-ACT.ipDel = async el => {
-  const id = el.dataset.id;
-  if (!(await askConfirm(`把 <b>${esc(uName(id))}</b> 移出實習名冊？<br>他的任務紀錄、日誌與檢核都會刪除，這個動作無法復原。`, '移出名冊'))) return;
-  const db = ipDB();
-  delete db.members[id]; delete db.progress[id]; delete db.checks[id]; delete db.logs[id];
-  db.cheers = db.cheers.filter(x => x.to !== id);
-  db.feed = db.feed.filter(x => x.who !== id);
-  if (UI.ipView === id) UI.ipView = null;
-  save(); render(); toast('已移出名冊');
-};
-CHG.ipMentor = el => { const m = ipDB().members[el.dataset.id]; if (!m) return; m.mentor = el.value; save(); toast('已更新師父'); };

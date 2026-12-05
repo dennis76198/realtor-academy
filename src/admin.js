@@ -76,7 +76,10 @@ function adPeople() {
        : esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
      <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
      <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? esc(u.groupName) : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
-     <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${orphan(u) ? opt(u.cohort, '⚠ 梯次已不存在', u.cohort) : ''}${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
+     <td>${st ? (can(ME, 'admin')
+      ? `<select aria-label="${esc(u.name)} 的實習師父" data-chg="ipMentor" data-id="${esc(u.id)}" style="min-width:7em">${opt('', '未指定', ipMentorOf(u.id))}${DB.users.filter(x => x.role === 'ta' || x.role === 'dean' || x.role === 'secretary').map(x => opt(x.id, x.name, ipMentorOf(u.id))).join('')}</select>`
+      : `<span class="mute">${esc(ipMentorOf(u.id) ? uName(ipMentorOf(u.id)) : '—')}</span>`) : '<span class="mute">—</span>'}</td>
+    <td>${st ? `<select aria-label="${esc(u.name)} 的梯次" data-chg="uCo" data-id="${esc(u.id)}"${dis}>${orphan(u) ? opt(u.cohort, '⚠ 梯次已不存在', u.cohort) : ''}${DB.cohorts.map(c => opt(c.id, c.name, u.cohort)).join('')}</select>` : '<span class="mute">—</span>'}</td>
      <td>${st && !u.isLeader ? `<select aria-label="${esc(u.name)} 的小組" data-chg="uGrp" data-id="${esc(u.id)}"${dis}>${opt('', '未分組', u.leaderId)}${leadersOf(u.cohort).map(l => opt(l.id, `${l.groupName}（${l.name}）`, u.leaderId)).join('')}</select>` : st ? '<span class="mute">組長本人</span>' : '<span class="mute">—</span>'}</td>
      <td class="nw">${ed ? `<button class="btn sm ghost" data-act="resetPw" data-id="${esc(u.id)}">重設密碼</button>${u.id !== ME.id ? `<button class="btn sm ghost danger" data-act="delUser" data-id="${esc(u.id)}">移除</button>` : ''}` : ''}</td></tr>`;
   };
@@ -86,11 +89,11 @@ function adPeople() {
     <input id="adQ" type="search" placeholder="搜尋姓名或編號" value="${esc(F.q)}" data-inp="adq" aria-label="搜尋"><button class="btn sm pri" data-act="addUser" style="margin-left:auto">＋ 新增人員</button></div>
    <p class="mute" style="font-size:14px;margin-bottom:8px">共 ${us.length} 人${flat ? '' : '，學員依梯次收合，點梯次名稱展開'}。勾「設為組長」可以選這一梯在「梯次與分組」設定好的組名，該梯學員登入後就能選這位組長。${can(ME, 'setDean') ? '' : '秘書無法修改院長帳號，也不能把別人設為院長。'}</p>
    ${selBar}
-   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th class="nw">姓名 <small class="mute" style="font-weight:400">點了可改</small></th><th>身分</th><th>組長</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${(() => {
-    if (flat) return us.map(row).join('') || `<tr><td colspan="8" class="mute">沒有符合的人</td></tr>`;
+   <div class="scroll"><table class="tbl mid"><thead><tr><th class="hr-cell"><label class="hr-box"><input type="checkbox" data-chg="selAll"${selectable.length && selectable.every(u => UI.selU?.has(u.id)) ? ' checked' : ''} aria-label="全選"><span></span></label></th><th>編號</th><th class="nw">姓名 <small class="mute" style="font-weight:400">點了可改</small></th><th>身分</th><th>組長</th><th class="nw">實習師父</th><th>梯次</th><th>所屬小組</th><th></th></tr></thead><tbody>${(() => {
+    if (flat) return us.map(row).join('') || `<tr><td colspan="9" class="mute">沒有符合的人</td></tr>`;
     const fold = (key, label, list) => {
       const open = !!UI.puOpen[key], nl = list.filter(u => u.isLeader).length;
-      return `<tr class="grp"><td></td><td colspan="7"><button class="exp" data-act="puOpen" data-k="${esc(key)}" aria-expanded="${open}">${open ? '−' : '+'} ${label}</button><span class="mute" style="font-size:13px"> ${list.length} 人${nl ? `・${nl} 組` : ''}</span></td></tr>`
+      return `<tr class="grp"><td></td><td colspan="8"><button class="exp" data-act="puOpen" data-k="${esc(key)}" aria-expanded="${open}">${open ? '−' : '+'} ${label}</button><span class="mute" style="font-size:13px"> ${list.length} 人${nl ? `・${nl} 組` : ''}</span></td></tr>`
         + (open ? list.map(row).join('') : '');
     };
     let out = us.filter(u => !isStu(u)).map(row).join('');
@@ -100,7 +103,7 @@ function adPeople() {
     });
     const lost = us.filter(orphan);
     if (lost.length) out += fold('__none', '<b class="t-hot">⚠ 梯次已不存在</b>', lost);
-    return out || `<tr><td colspan="8" class="mute">還沒有人員</td></tr>`;
+    return out || `<tr><td colspan="9" class="mute">還沒有人員</td></tr>`;
   })()}</tbody></table></div>`;
 }
 CHG.adF = el => { UI.adF[el.dataset.k] = el.value; render(); };

@@ -94,10 +94,11 @@ $$ select exists (select 1 from intern_members m
                   where m.profile_id = target and m.mentor_id = auth.uid()) $$;
 
 -- 我有沒有參與店內實習（實習生本人，或幹部）
+-- 每位學員都有自己的護照，不再用名冊當入場券，所以讀取開放給所有登入者。
+-- 寫入沒有放寬：進度只有本人與幹部、檢核只有店長與帶他的師父。
 create or replace function in_intern_program() returns boolean
   language sql stable security definer set search_path = public as
-$$ select is_staff() or exists (select 1 from intern_members m
-                                where m.profile_id = auth.uid()) $$;
+$$ select auth.uid() is not null $$;
 
 -- ───────────────────────── RLS ─────────────────────────
 
