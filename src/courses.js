@@ -60,6 +60,12 @@ const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1
 const mdISO = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 const LIB_CATS = ['講義', '表單範本', '法規', '市場資料', '圖片', '參考連結', '其他'];
+/* 不綁梯次的課，每一梯的學員都看得到。資料庫那邊存 null（cohort_id 有
+   外鍵，塞不進 'all' 這種假編號），同步時兩邊互轉。 */
+const ALL_CO = 'all';
+const coLabel = id => id === ALL_CO ? '全體學員' : coName(id);
+/* 某一梯的學員看得到的課：自己那一梯 ＋ 全體 */
+const coursesFor = co => DB.courses.filter(c => c.cohort === co || (co !== ALL_CO && c.cohort === ALL_CO)).sort((a, b) => a.no - b.no);
 const LINK_KINDS = { video: '影片', web: '網頁', drive: '雲端資料夾', other: '其他' };
 function thumbHTML(f) { const s = f.data || THUMB.get(f.id); return s ? `<img src="${esc(s)}" alt="">` : f.stored ? `<img data-fid="${esc(f.id)}" alt="">` : ico('img'); }
 async function fileBlob(f, c) { if (f.data) return dataUrlBlob(f.data); if (f.stored) { const b = await FS.get(f.id); if (b) return b; throw new Error('missing'); } return demoFile(f, c); }
@@ -115,12 +121,13 @@ function courseFile(c, f, mg) {
 function courseHTML(c, stu, mg) {
   const [st, sc] = courseStatus(c);
   const my = stu ? DB.attend[c.id]?.[ME.id] : null, rv = (DB.reviewed[c.id] || []).includes(ME.id);
-  const n = DB.attend[c.id] ? Object.values(DB.attend[c.id]).filter(v => v === 'present').length : 0, total = studentsOf({ cohort: c.cohort }).length;
+  const n = DB.attend[c.id] ? Object.values(DB.attend[c.id]).filter(v => v === 'present').length : 0;
+  const total = c.cohort === ALL_CO ? DB.users.filter(isStu).length : studentsOf({ cohort: c.cohort }).length;
   const links = c.videos.map(v => { const u = safeUrl(v.url), k = v.kind || 'video'; return `<span class="lnk">${ico(k === 'video' ? 'play' : 'link')}${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}${k !== 'video' ? `<span class="mute" style="font-size:13px">${LINK_KINDS[k]}</span>` : ''}${mg ? `<button class="x" data-act="delVid" data-c="${c.id}" data-v="${esc(v.id)}" aria-label="刪除 ${esc(v.title)}">×</button>` : ''}</span>`; }).join('');
   return `<article class="course" id="c-${c.id}"${mg ? ` data-drop="${c.id}"` : ''}><div class="cno">${c.no}<small>第 ${c.no} 堂</small></div><div>
-   <div class="row" style="gap:8px"><h3>${esc(c.title)}</h3><span class="${sc}">${st}</span>${stu && my ? `<span class="stamp ${my === 'present' ? 'ok' : my === 'absent' ? 'deal' : 'info'}">${ATT[my][1]}</span>` : ''}</div>
+   <div class="row" style="gap:8px"><h3>${esc(c.title)}</h3><span class="${sc}">${st}</span>${c.cohort === ALL_CO ? '<span class="tag">全體學員</span>' : ''}${stu && my ? `<span class="stamp ${my === 'present' ? 'ok' : my === 'absent' ? 'deal' : 'info'}">${ATT[my][1]}</span>` : ''}</div>
    <div class="meta">${mdw(c.date)} ${esc(c.time)}・${esc(c.teacher)}${!stu && DB.attend[c.id] ? `・出席 ${n}/${total}` : ''}</div>
-   <div class="links">${links}${c.files.map(f => courseFile(c, f, mg)).join('')}${!c.videos.length && !c.files.length ? '<span class="mute" style="font-size:14px">還沒有連結或講義</span>' : ''}</div>
+   <div class="links">${links}${c.files.map(f => courseFile(c, f, mg)).join('')}${!c.videos.length && !c.files.length ? `<span class="mute" style="font-size:14px">還沒有連結或講義${mg && DB.library.length ? `。<b>注意</b>：從「教材資料庫」分頁上傳的檔案是全院共用的，不會掛在這堂課底下；要掛在這堂課，請用下面的「上傳圖檔或 PDF」，或把檔案直接拖到這張卡片上。` : ''}</span>` : ''}</div>
    ${mg ? `<div class="acts" style="margin-top:10px"><label class="btn sm" style="cursor:pointer">${ico('up')}上傳圖檔或 PDF<input type="file" class="sr" accept=".pdf,application/pdf,image/*" multiple data-chg="upFile" data-c="${c.id}"></label><button class="btn sm" data-act="addVid" data-c="${c.id}">${ico('link')}新增連結</button><button class="btn sm ghost" data-act="editCourse" data-c="${c.id}">編輯課程</button></div><p class="mute" style="font-size:13px;margin-top:6px">也可以直接把檔案拖到這堂課上。</p>` : ''}
    ${stu && c.date <= TODAY_S ? `<label class="ck" style="margin-top:6px"><input type="checkbox" data-chg="rvw" data-c="${c.id}"${rv ? ' checked' : ''}>我已複習這堂課</label>` : ''}
   </div></article>`;
@@ -147,7 +154,7 @@ V.courses = () => {
   const stu = isStu(ME), mg = can(ME, 'courseManage');
   const co = stu ? ME.cohort : (UI.crCo || latestCohort());
   const tab = UI.crTab || 'list';
-  const cs = DB.courses.filter(c => c.cohort === co).sort((a, b) => a.no - b.no);
+  const cs = coursesFor(co);
   const past = cs.filter(c => c.date <= TODAY_S);
   const tabs = [['list', '課程列表'], ['lib', `教材資料庫（${DB.library.length}）`], ...(stu ? [] : [['att', '出席總表']])];
   const tabH = `<div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="crTab" data-v="${k}">${l}</button>`).join('')}</div>`;
@@ -160,8 +167,9 @@ V.courses = () => {
       + `<div class="stampcard" aria-label="上課集章卡">${cs.map(c => { const s = DB.attend[c.id]?.[ME.id]; const k = s ? ATT[s][2] : 'n'; return `<a class="stc ${k}" href="#courses" data-act="jumpCourse" data-c="${c.id}" data-tip="第 ${c.no} 堂 ${esc(c.title)}\n${mdw(c.date)}・${s ? ATT[s][1] : c.date <= TODAY_S ? '未記錄' : '尚未上課'}"><span class="no">${c.no}</span><span class="mk">${s ? ATT[s][0] : c.date <= TODAY_S ? '—' : md(c.date)}</span>${s ? `<span class="dt">${md(c.date)}</span>` : ''}</a>`; }).join('')}</div>
       <div class="legend" style="margin:8px 0 18px"><span><i style="background:var(--red)"></i>到＝出席</span><span><i style="background:var(--redbg);outline:1px solid var(--red)"></i>缺＝缺席</span><span><i style="background:var(--warnbg);outline:1px solid var(--warm)"></i>假＝請假</span></div>`;
   } else {
-    head = ph('課程與教材', `${esc(coName(co))}共 ${cs.length} 堂，已上 ${past.length} 堂。${mg ? '每堂課可以上傳圖檔、PDF 和連結；共用的資料放「教材資料庫」。' : ''}`, mg ? `<button class="btn sm pri" data-act="addCourse">＋ 新增課程</button>` : '')
-      + (tab === 'lib' ? '' : `<div class="row" style="margin-bottom:10px"><select id="crCo" data-chg="crCo" aria-label="梯次">${DB.cohorts.map(c => opt(c.id, c.name, co)).join('')}</select></div>`);
+    const nAll = DB.courses.filter(c => c.cohort === ALL_CO).length;
+    head = ph('課程與教材', `${esc(coLabel(co))}共 ${cs.length} 堂，已上 ${past.length} 堂。${co !== ALL_CO && nAll ? `（含 ${nAll} 堂全體學員課程）` : ''}${mg ? '每堂課可以上傳圖檔、PDF 和連結；共用的資料放「教材資料庫」。' : ''}`, mg ? `<button class="btn sm pri" data-act="addCourse">＋ 新增課程</button>` : '')
+      + (tab === 'lib' ? '' : `<div class="row" style="margin-bottom:10px"><select id="crCo" data-chg="crCo" aria-label="梯次">${DB.cohorts.map(c => opt(c.id, c.name, co)).join('')}${opt(ALL_CO, '全體學員（不分梯次）', co)}</select></div>`);
   }
   const body = tab === 'lib' ? libView() : tab === 'att' && !stu ? attTable(co, cs) : (cs.map(c => courseHTML(c, stu, mg)).join('') || `<div class="empty">${mg ? '這一梯還沒有排課，按「新增課程」開始。' : '這一梯還沒有排課'}</div>`);
   return head + tabH + body;
@@ -243,9 +251,9 @@ ACT.delLib = async el => { const it = libOf(el); if (await askConfirm(`刪除「
 /* 課程維護 */
 function courseForm(c) {
   const co = c?.cohort || UI.crCo || latestCohort();
-  const nextNo = Math.max(0, ...DB.courses.filter(x => x.cohort === co).map(x => x.no)) + 1;
+  const nextNo = Math.max(0, ...coursesFor(co).map(x => x.no)) + 1;
   return `<form data-form="course" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(c?.id || '')}"><div class="grid2">
-   <label class="f">梯次<select name="cohort">${DB.cohorts.map(x => opt(x.id, x.name, co)).join('')}</select></label><label class="f">第幾堂<input name="no" type="number" min="1" required value="${c?.no || nextNo}"></label>
+   <label class="f">梯次<select name="cohort">${DB.cohorts.map(x => opt(x.id, x.name, co)).join('')}${opt(ALL_CO, '全體學員（不分梯次）', co)}</select></label><label class="f">第幾堂<input name="no" type="number" min="1" required value="${c?.no || nextNo}"></label>
    <label class="f full">課程名稱<input name="title" required value="${esc(c?.title || '')}"></label>
    <label class="f">日期<input name="date" type="date" required value="${esc(c?.date || TODAY_S)}"></label><label class="f">時間<input name="time" value="${esc(c?.time || '19:00–21:30')}"></label>
    <label class="f full">講師<input name="teacher" value="${esc(c?.teacher || '')}"></label></div>

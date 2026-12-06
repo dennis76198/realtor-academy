@@ -193,8 +193,8 @@ SYNC.pull = async function () {
       else (filBy[a.course_id] ||= []).push({ id: a.id, name: a.name, kind: a.kind, size: a.note || '', stored: !!a.storage_path, by: U2N.get(a.uploaded_by) || '', at: a.created_at });
     });
     DB.courses = ks.data.map(k => ({
-      id: k.id, cohort: k.cohort_id, no: k.seq, title: k.title,
-      lecturer: k.lecturer || '', date: k.date,
+      id: k.id, cohort: k.cohort_id || 'all', no: k.seq, title: k.title,
+      teacher: k.lecturer || '', time: k.time_text || '', date: k.date,
       videos: vidBy[k.id] || [], files: filBy[k.id] || []
     })).sort((a, b) => (a.no || 0) - (b.no || 0));
 
@@ -525,8 +525,9 @@ SYNC.push = async function () {
     const ksDirty = now.courses.filter(k => ksPrev.get(k.id) !== JSON.stringify(k));
     if (ksDirty.length) {
       const r = await c.from('courses').upsert(ksDirty.map(k => ({
-        id: k.id, cohort_id: k.cohort || null, seq: k.no || null, title: k.title || '(未命名)',
-        lecturer: k.lecturer || null, date: k.date || null
+        id: k.id, cohort_id: (k.cohort && k.cohort !== 'all') ? k.cohort : null,
+        seq: k.no || null, title: k.title || '(未命名)',
+        lecturer: k.teacher || null, time_text: k.time || null, date: k.date || null
       })));
       if (r.error) throw new Error('課程：' + r.error.message);
       // 該堂的影片與檔案整批重寫
