@@ -3201,14 +3201,10 @@ function attTable(cs) {
   const past = cs.filter(c => c.date <= TODAY_S);
   const cell = (c, u) => { const s = DB.attend[c.id]?.[u.id]; const k = s ? ATT[s] : null; return `<td><button class="att ${k ? k[2] : ''}" data-act="att" data-c="${c.id}" data-u="${u.id}" aria-label="${esc(u.name)} 第 ${c.no} 堂：${k ? k[1] : '未記錄'}"${ed ? '' : ' disabled'}>${k ? k[0] : ''}</button></td>`; };
   const rate = u => { const n = past.filter(c => DB.attend[c.id]?.[u.id] === 'present').length, a = past.filter(c => DB.attend[c.id]?.[u.id] === 'absent').length; return `<td class="num"${a ? ' style="color:var(--red);font-weight:700"' : ''}>${past.length ? Math.round(n / past.length * 100) + '%' : '—'}${a ? `<br><span style="font-size:13px">缺 ${a}</span>` : ''}</td>`; };
-  /* 日期沒照順序的話提醒一下 —— 課程是依「第幾堂」排，不是依日期 */
-  const dates = cs.map(c => c.date || '');
-  const outOfOrder = dates.some((d, i) => i && d && dates[i - 1] && d < dates[i - 1]);
-  return `<p class="mute" style="font-size:14px;margin-bottom:10px">${ed ? '點格子切換：到 → 缺 → 假 → 清除。欄位上方的「全到」會把該堂還沒記錄的人設為出席。' : '只有院長、秘書、助教可以修改出席。'}${can(ME, 'courseManage') ? '點上面的堂數或日期可以直接修改那一堂。' : ''}</p>
-   ${outOfOrder && can(ME, 'courseManage') ? '<p class="syncerr" style="margin-bottom:10px">⚠ 有課程的日期沒有照順序（課程是依「第幾堂」排列，不是依日期）。點上面的日期可以修正。</p>' : ''}
-   <div class="scroll"><table class="tbl attt"><thead><tr><th>學員</th>${cs.map(c => `<th title="${esc(c.title)}${c.time ? '　' + esc(c.time) : ''}">${can(ME, 'courseManage')
-      ? `<button class="lk" data-act="editCourse" data-c="${c.id}" title="改這一堂的日期與時間">${c.no}<small>${md(c.date)}</small></button>`
-      : `${c.no}<small>${md(c.date)}</small>`}${ed ? `<button class="btn sm ghost" style="min-height:30px;padding:0 4px;font-size:13px" data-act="attAll" data-c="${c.id}">全到</button>` : ''}</th>`).join('')}<th class="num">出席率</th></tr></thead>
+  return `<p class="mute" style="font-size:14px;margin-bottom:10px">${ed ? '點格子切換：到 → 缺 → 假 → 清除。欄位上方的「全到」會把該堂還沒記錄的人設為出席。' : '只有院長、秘書、助教可以修改出席。'}${can(ME, 'courseManage') ? '點上面的堂數可以編輯那一堂。' : ''}</p>
+   <div class="scroll"><table class="tbl attt"><thead><tr><th>學員</th>${cs.map(c => `<th title="第 ${c.no} 堂　${esc(c.title)}">${can(ME, 'courseManage')
+      ? `<button class="lk" data-act="editCourse" data-c="${c.id}" title="編輯第 ${c.no} 堂">${c.no}<small>${esc((c.title || '').slice(0, 4))}</small></button>`
+      : `${c.no}<small>${esc((c.title || '').slice(0, 4))}</small>`}${ed ? `<button class="btn sm ghost" style="min-height:30px;padding:0 4px;font-size:13px" data-act="attAll" data-c="${c.id}">全到</button>` : ''}</th>`).join('')}<th class="num">出席率</th></tr></thead>
    <tbody>${groups.map(g => {
     const open = !!UI.attOpen[g.key];
     const done = g.m.filter(u => past.some(c => DB.attend[c.id]?.[u.id])).length;
