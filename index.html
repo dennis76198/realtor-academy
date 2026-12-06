@@ -3037,8 +3037,11 @@ const LIB_CATS = ['講義', '表單範本', '法規', '市場資料', '圖片', 
    外鍵，塞不進 'all' 這種假編號），同步時兩邊互轉。 */
 const ALL_CO = 'all';
 const coLabel = id => id === ALL_CO ? '全體學員' : coName(id);
-/* 某一梯的學員看得到的課：自己那一梯 ＋ 全體 */
-const coursesFor = co => DB.courses.filter(c => c.cohort === co || (co !== ALL_CO && c.cohort === ALL_CO))
+/* 學員看到的是「我要上的課」：自己那一梯 ＋ 全體，全體排前面。
+   幹部看到的是「這一梯有哪些課」：選第一梯就只列第一梯自己的課，
+   全體課要選「全體學員」才看 —— 下拉在幹部手上是篩選器，不是課表。 */
+const coursesFor = (co, merge) => DB.courses
+  .filter(c => c.cohort === co || (merge && co !== ALL_CO && c.cohort === ALL_CO))
   .sort((a, b) => (b.cohort === ALL_CO) - (a.cohort === ALL_CO) || a.no - b.no);
 const LINK_KINDS = { video: '影片', web: '網頁', drive: '雲端資料夾', other: '其他' };
 function thumbHTML(f) { const s = f.data || THUMB.get(f.id); return s ? `<img src="${esc(s)}" alt="">` : f.stored ? `<img data-fid="${esc(f.id)}" alt="">` : ico('img'); }
@@ -3159,7 +3162,7 @@ V.courses = () => {
   const stu = isStu(ME), mg = can(ME, 'courseManage');
   const co = stu ? ME.cohort : (UI.crCo || latestCohort());
   const tab = UI.crTab || 'list';
-  const cs = coursesFor(co);
+  const cs = coursesFor(co, stu);
   const past = cs.filter(c => c.date <= TODAY_S);
   const tabs = [['list', '課程列表'], ['lib', `教材資料庫（${DB.library.length}）`], ...(stu ? [] : [['att', '出席總表']])];
   const tabH = `<div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="crTab" data-v="${k}">${l}</button>`).join('')}</div>`;
@@ -3173,7 +3176,7 @@ V.courses = () => {
       <div class="legend" style="margin:8px 0 18px"><span><i style="background:var(--red)"></i>到＝出席</span><span><i style="background:var(--redbg);outline:1px solid var(--red)"></i>缺＝缺席</span><span><i style="background:var(--warnbg);outline:1px solid var(--warm)"></i>假＝請假</span></div>`;
   } else {
     const nAll = DB.courses.filter(c => c.cohort === ALL_CO).length;
-    head = ph('課程與教材', `${esc(coLabel(co))}共 ${cs.length} 堂，已上 ${past.length} 堂。${co !== ALL_CO && nAll ? `（含 ${nAll} 堂全體學員課程）` : ''}${mg ? '每堂課可以上傳圖檔、PDF 和連結；共用的資料放「教材資料庫」。' : ''}`, mg ? `<button class="btn sm pri" data-act="addCourse">＋ 新增課程</button>` : '')
+    head = ph('課程與教材', `${esc(coLabel(co))}共 ${cs.length} 堂，已上 ${past.length} 堂。${co !== ALL_CO && nAll ? `另有 ${nAll} 堂全體學員課程（切到「全體學員」看）。` : ''}${mg ? '每堂課可以上傳圖檔、PDF 和連結；共用的資料放「教材資料庫」。' : ''}`, mg ? `<button class="btn sm pri" data-act="addCourse">＋ 新增課程</button>` : '')
       + (tab === 'lib' ? '' : `<div class="row" style="margin-bottom:10px"><select id="crCo" data-chg="crCo" aria-label="梯次">${opt(ALL_CO, '全體學員（不分梯次）', co)}${DB.cohorts.map(c => opt(c.id, c.name, co)).join('')}</select></div>`);
   }
   const body = tab === 'lib' ? libView() : tab === 'att' && !stu ? attTable(co, cs) : (cs.map(c => courseHTML(c, stu, mg)).join('') || `<div class="empty">${mg ? '這一梯還沒有排課，按「新增課程」開始。' : '這一梯還沒有排課'}</div>`);
@@ -3256,7 +3259,7 @@ ACT.delLib = async el => { const it = libOf(el); if (await askConfirm(`刪除「
 /* 課程維護 */
 function courseForm(c) {
   const co = c?.cohort || UI.crCo || latestCohort();
-  const nextNo = Math.max(0, ...coursesFor(co).map(x => x.no)) + 1;
+  const nextNo = Math.max(0, ...coursesFor(co, false).map(x => x.no)) + 1;
   return `<form data-form="course" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(c?.id || '')}"><div class="grid2">
    <label class="f">梯次<select name="cohort">${opt(ALL_CO, '全體學員（不分梯次）', co)}${DB.cohorts.map(x => opt(x.id, x.name, co)).join('')}</select></label><label class="f">第幾堂<input name="no" type="number" min="1" required value="${c?.no || nextNo}"></label>
    <label class="f full">課程名稱<input name="title" required value="${esc(c?.title || '')}"></label>
