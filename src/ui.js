@@ -142,7 +142,20 @@ function shell(inner, r) {
     <main id="main">${inner}</main></div>`;
 }
 let lastRoute = '';
+/* 正在打字的時候不要重畫。
+   畫面是整塊 innerHTML 換掉的，而同步每 60 秒、以及每次切回分頁都會
+   拉一次資料再重畫 —— 日誌打到一半剛好遇上，整篇就不見了，看起來像
+   「送出後變空白、沒有完成」。延到游標離開再補畫。 */
+function typingNow() {
+  const a = document.activeElement;
+  if (!a || !a.closest || !a.closest('#app')) return false;
+  if (a.isContentEditable || a.tagName === 'TEXTAREA') return true;
+  return a.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(a.type);
+}
+let renderPending = false;
 function render() {
+  if (typingNow()) { renderPending = true; return; }
+  renderPending = false;
   const app = $('#app');
   if (!ME) { app.innerHTML = V.login(); return; }
   const r = route();

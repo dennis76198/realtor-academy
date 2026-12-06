@@ -12,6 +12,9 @@ document.addEventListener('click', e => {
   if (UI.menu && !e.target.closest('.menu') && !e.target.closest('.me-btn')) { UI.menu = false; if (!a) { render(); return; } }
   if (!a || a.disabled) return;
   if (readOnlyBlocked(a)) return;
+  // 游標還在輸入框裡時按按鈕：先讓它離開，延後的重畫才補得上
+  const ae = document.activeElement;
+  if (ae && ae !== a && typingNow()) ae.blur();
   const f = ACT[a.dataset.act]; if (!f) return;
   if (a.tagName === 'A' && a.getAttribute('href') === '#courses') e.preventDefault();
   /* 動作丟出例外時，原本會整個靜悄悄什麼都沒發生 —— 使用者只看到「按了沒反應」，
@@ -37,6 +40,8 @@ function showActErr(err) {
 let LAST_ERR = '';
 ACT.copyErr = () => copyText(LAST_ERR || '(沒有錯誤訊息)');
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
+/* 打字時被擋下來的重畫，等游標離開再補 */
+document.addEventListener('focusout', () => setTimeout(() => { if (renderPending && !typingNow()) render(); }, 0));
 document.addEventListener('change', e => {
   const el = e.target.closest('[data-chg]');
   if (!el || readOnlyBlocked(el)) return;
