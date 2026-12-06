@@ -39,7 +39,12 @@ function showActErr(err) {
 }
 let LAST_ERR = '';
 ACT.copyErr = () => copyText(LAST_ERR || '(沒有錯誤訊息)');
-document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
+document.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
+  // 送出之後那張表單要是空的，不要被「保留填寫內容」又填回去
+  skipRestore = f.dataset.form;
+  FORMS[f.dataset.form] && FORMS[f.dataset.form](f);
+});
 /* 打字時被擋下來的重畫，等游標離開再補 */
 document.addEventListener('focusout', () => setTimeout(() => { if (renderPending && !typingNow()) render(); }, 0));
 document.addEventListener('change', e => {

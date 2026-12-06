@@ -2086,6 +2086,51 @@ function typingNow() {
   return a.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(a.type);
 }
 let renderPending = false;
+/* 重畫會整塊換掉 innerHTML，頁面上填到一半的表單就沒了。
+   最常見的觸發不是同步，而是表單自己：選「縣市」會重畫以便更新「區域」
+   的選項，結果把剛打好的案名、總價一起清掉。
+   所以重畫前先把頁面上每個表單欄位的值記下來，畫完再放回去。
+   只認 #app 裡面 [data-form] 底下的欄位 —— 彈出視窗是獨立建立與銷毀的，
+   不歸這裡管。 */
+let skipRestore = null;      // 剛送出的那張表單要清空，不要又被填回去
+function formSnap() {
+  const m = new Map();
+  $$('#app [data-form] [name]').forEach(el => {
+    const f = el.closest('[data-form]'); if (!f || el.type === 'file') return;
+    const k = f.dataset.form + '|' + el.name;
+    if (el.type === 'checkbox' || el.type === 'radio') m.set(k + '|' + el.value, el.checked);
+    else m.set(k, el.value);
+  });
+  const a = document.activeElement;
+  if (a && a.name && a.closest && a.closest('#app [data-form]')) {
+    m.focus = a.closest('[data-form]').dataset.form + '|' + a.name;
+    try { m.pos = a.selectionStart; } catch (e) { /* select 沒有游標位置 */ }
+  }
+  return m;
+}
+function formRestore(m) {
+  if (!m.size) return;
+  $$('#app [data-form] [name]').forEach(el => {
+    const f = el.closest('[data-form]'); if (!f || el.type === 'file') return;
+    if (skipRestore && f.dataset.form === skipRestore) return;
+    const k = f.dataset.form + '|' + el.name;
+    if (el.type === 'checkbox' || el.type === 'radio') {
+      const v = m.get(k + '|' + el.value); if (v !== undefined) el.checked = v;
+    } else {
+      const v = m.get(k); if (v === undefined) return;
+      // 下拉的選項可能已經換掉（例如換縣市之後的區域），沒有這個值就別硬塞
+      if (el.tagName === 'SELECT') { if ([...el.options].some(o => o.value === v)) el.value = v; }
+      else el.value = v;
+    }
+  });
+  skipRestore = null;
+  if (m.focus) {
+    const el = $$('#app [data-form] [name]').find(x => {
+      const f = x.closest('[data-form]'); return f && f.dataset.form + '|' + x.name === m.focus;
+    });
+    if (el) { try { el.focus({ preventScroll: true }); if (m.pos != null && el.setSelectionRange) el.setSelectionRange(m.pos, m.pos); } catch (e) { /* */ } }
+  }
+}
 function render() {
   if (typingNow()) { renderPending = true; return; }
   renderPending = false;
@@ -2095,7 +2140,9 @@ function render() {
   if (r !== lastRoute) { UI.compose = null; UI.drawer = null; UI.fq = ''; }
   const y = r === lastRoute ? window.scrollY : 0;
   const isF = r.startsWith('f-');
+  const snap = formSnap();
   app.innerHTML = shell(isF ? V.folder(r) : V[r](), isF ? 'home' : r);
+  formRestore(snap);
   if (UI.drawer && V.drawer) app.insertAdjacentHTML('beforeend', V.drawer());
   AFTER[r] && AFTER[r]();
   lastRoute = r;
@@ -5236,7 +5283,12 @@ function showActErr(err) {
 }
 let LAST_ERR = '';
 ACT.copyErr = () => copyText(LAST_ERR || '(沒有錯誤訊息)');
-document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); FORMS[f.dataset.form] && FORMS[f.dataset.form](f); });
+document.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
+  // 送出之後那張表單要是空的，不要被「保留填寫內容」又填回去
+  skipRestore = f.dataset.form;
+  FORMS[f.dataset.form] && FORMS[f.dataset.form](f);
+});
 /* 打字時被擋下來的重畫，等游標離開再補 */
 document.addEventListener('focusout', () => setTimeout(() => { if (renderPending && !typingNow()) render(); }, 0));
 document.addEventListener('change', e => {
