@@ -3036,13 +3036,20 @@ async function fileBlob(f, c) { if (f.data) return dataUrlBlob(f.data); if (f.st
    save / render / toast 全部沒跑到 —— 使用者按了上傳，畫面毫無反應，
    也不知道檔案去哪了。每個檔案各自接住，成功的照樣存檔，失敗的明確列出。 */
 async function addFiles(files, target) {
-  if (!can(ME, 'courseManage')) return;
+  if (!can(ME, 'courseManage')) { modal('沒有上傳權限', `<p>只有院長與秘書可以上傳教材。你目前是 <b>${esc(roleName(ME))}</b>。</p><div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`); return; }
+  /* 上傳是非同步的，中間任何一步出錯都容易變成「按了沒反應」。
+     放一個看得見的進度條，至少知道有沒有開始、卡在第幾個檔案。 */
+  const busy = document.createElement('div'); busy.className = 'toast busy';
+  busy.textContent = `選到 ${files.length} 個檔案，開始處理…`;
+  document.body.appendChild(busy);
   let n = 0; const skip = [], fail = [];
+  try {
   for (const file of files) {
     const isImg = file.type.startsWith('image/'), isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     if (!isImg && !isPdf) { skip.push(`${file.name}（只收圖檔或 PDF）`); continue; }
     if (file.size > 25 * 1048576) { skip.push(`${file.name}（超過 25 MB）`); continue; }
     const id = uid('d');
+    busy.textContent = `上傳中… ${n + skip.length + fail.length + 1} / ${files.length}　${file.name}`;
     try { await FS.put(id, file); }
     catch (e) { fail.push(`${file.name}：${(e && e.message) || e}`); continue; }
     if (isImg) THUMB.set(id, URL.createObjectURL(file));
@@ -3051,14 +3058,18 @@ async function addFiles(files, target) {
     else DB.library.unshift({ ...meta, cat: target.cat || (isImg ? '圖片' : '講義'), note: '' });
     n++;
   }
+  } finally { busy.remove(); }
   save(); render();
-  if (fail.length) {
-    return modal('有檔案沒有上傳成功', `<div class="syncerr">${fail.map(esc).join('<br>')}</div>
-      <p style="font-size:14px;margin-top:10px">${n ? `另外 ${n} 個檔案上傳成功。` : '這幾個檔案都沒有存進去。'}
-      最常見的原因是雲端的檔案空間還沒設定好（supabase/07_storage.sql 沒跑，或 materials 這個 bucket 不存在）。</p>
+  if (fail.length || (!n && skip.length)) {
+    return modal(n ? '有檔案沒有上傳成功' : '沒有檔案上傳成功', `
+      ${fail.length ? `<div class="syncerr">${fail.map(esc).join('<br>')}</div>
+      <p style="font-size:14px;margin-top:10px">最常見的原因是雲端的檔案空間還沒設定好（materials 這個 bucket 不存在，或沒有上傳權限）。</p>` : ''}
+      ${skip.length ? `<p style="font-size:14px;margin-top:10px"><b>以下被略過</b><br>${skip.map(esc).join('<br>')}</p>
+      <p class="mute" style="font-size:13px">目前只收圖檔（JPG、PNG…）與 PDF，單檔 25 MB 以內。Word、Excel、PPT 請先轉成 PDF。</p>` : ''}
+      ${n ? `<p style="font-size:14px;margin-top:10px">另外 ${n} 個檔案上傳成功。</p>` : ''}
       <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
   }
-  toast(n ? `已上傳 ${n} 個檔案${skip.length ? `；略過 ${skip.join('、')}` : ''}` : `沒有上傳：${skip.join('、')}`);
+  toast(`已上傳 ${n} 個檔案`);
 }
 CHG.upFile = el => {
   const files = [...el.files]; if (!files.length) return;
