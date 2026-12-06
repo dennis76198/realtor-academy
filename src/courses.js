@@ -79,6 +79,13 @@ async function addFiles(files, target) {
   const busy = document.createElement('div'); busy.className = 'toast busy';
   busy.textContent = `選到 ${files.length} 個檔案，開始處理…`;
   document.body.appendChild(busy);
+  /* ⚠️ 只記課程編號，不要抓著課程物件不放。
+     上傳是 await，中間隨時可能被同步重拉資料 —— pull() 會把 DB.courses
+     整批換成新物件，手上那個就成了沒掛在畫面上的孤兒，檔案塞進去等於
+     丟掉。而按上傳正好會觸發：選檔視窗打開時視窗失焦、關掉時重新取得
+     焦點，剛好叫醒一次同步。所以每次都要用編號重新找。 */
+  const cid = target.course ? target.course.id : null;
+  SYNC.pause = true;                     // 上傳期間先別自動重拉
   let n = 0; const skip = [], fail = [];
   try {
   for (const file of files) {
@@ -91,11 +98,13 @@ async function addFiles(files, target) {
     catch (e) { fail.push(`${file.name}：${(e && e.message) || e}`); continue; }
     if (isImg) THUMB.set(id, URL.createObjectURL(file));
     const meta = { id, name: file.name, kind: isImg ? 'image' : 'pdf', size: fmtSize(file.size), stored: true, by: ME.id, at: new Date().toISOString() };
-    if (target.course) target.course.files.push(meta);
+    const course = cid ? DB.courses.find(x => x.id === cid) : null;
+    if (cid && !course) { fail.push(`${file.name}：這堂課的資料剛剛被重新載入，請再上傳一次`); continue; }
+    if (course) course.files.push(meta);
     else DB.library.unshift({ ...meta, cat: target.cat || (isImg ? '圖片' : '講義'), note: '' });
     n++;
   }
-  } finally { busy.remove(); }
+  } finally { busy.remove(); SYNC.pause = false; }
   save(); render();
   if (fail.length || (!n && skip.length)) {
     return modal(n ? '有檔案沒有上傳成功' : '沒有檔案上傳成功', `

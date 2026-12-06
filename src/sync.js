@@ -705,7 +705,8 @@ SYNC.watch = function () {
   setInterval(() => { if (this.on && !document.hidden) this.refresh(); }, 60000);
 };
 SYNC.refresh = async function () {
-  if (this._busy || this.state === 'pulling') return;
+  // 上傳或其他長時間的操作進行中就先不要重拉 —— 拉下來會把手上的資料換掉
+  if (this.pause || this._busy || this.state === 'pulling') return;
   // 本機還有沒送出去的改動就先送，免得被雲端蓋掉
   if (JSON.stringify(this._snap) !== JSON.stringify(this.snapshot())) { await this.push(); return; }
   const me = ME && ME.id;
