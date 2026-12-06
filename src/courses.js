@@ -216,17 +216,25 @@ function attTable(cs) {
   /* 課程不分梯了，出席也一次看全院，用梯次分段就好 */
   const groups = [];
   DB.cohorts.slice().sort((a, b) => a.start.localeCompare(b.start)).forEach(c => {
-    const m = studentsOf({ cohort: c.id }); if (m.length) groups.push({ name: c.name, m });
+    const m = studentsOf({ cohort: c.id }); if (m.length) groups.push({ key: c.id, name: c.name, m });
   });
-  const orphan = DB.users.filter(u => isStu(u) && !IX.c.get(u.cohort)); if (orphan.length) groups.push({ name: '沒有梯次', m: orphan });
+  const orphan = DB.users.filter(u => isStu(u) && !IX.c.get(u.cohort)); if (orphan.length) groups.push({ key: '__none', name: '沒有梯次', m: orphan });
+  // 預設只展開最新一梯，35 個人全部攤開找不到人
+  if (!UI.attOpen) { const c0 = DB.cohorts.slice().sort((a, b) => b.start.localeCompare(a.start))[0]; UI.attOpen = c0 ? { [c0.id]: true } : {}; }
   const past = cs.filter(c => c.date <= TODAY_S);
   const cell = (c, u) => { const s = DB.attend[c.id]?.[u.id]; const k = s ? ATT[s] : null; return `<td><button class="att ${k ? k[2] : ''}" data-act="att" data-c="${c.id}" data-u="${u.id}" aria-label="${esc(u.name)} 第 ${c.no} 堂：${k ? k[1] : '未記錄'}"${ed ? '' : ' disabled'}>${k ? k[0] : ''}</button></td>`; };
   const rate = u => { const n = past.filter(c => DB.attend[c.id]?.[u.id] === 'present').length, a = past.filter(c => DB.attend[c.id]?.[u.id] === 'absent').length; return `<td class="num"${a ? ' style="color:var(--red);font-weight:700"' : ''}>${past.length ? Math.round(n / past.length * 100) + '%' : '—'}${a ? `<br><span style="font-size:13px">缺 ${a}</span>` : ''}</td>`; };
   return `<p class="mute" style="font-size:14px;margin-bottom:10px">${ed ? '點格子切換：到 → 缺 → 假 → 清除。欄位上方的「全到」會把該堂還沒記錄的人設為出席。' : '只有院長、秘書、助教可以修改出席。'}</p>
    <div class="scroll"><table class="tbl attt"><thead><tr><th>學員</th>${cs.map(c => `<th title="${esc(c.title)}">${c.no}<small>${md(c.date)}</small>${ed ? `<button class="btn sm ghost" style="min-height:30px;padding:0 4px;font-size:13px" data-act="attAll" data-c="${c.id}">全到</button>` : ''}</th>`).join('')}<th class="num">出席率</th></tr></thead>
-   <tbody>${groups.map(g => `<tr class="grp"><td colspan="${cs.length + 2}">${esc(g.name)}</td></tr>${g.m.map(u => `<tr><td class="nw">${esc(u.name)}</td>${cs.map(c => cell(c, u)).join('')}${rate(u)}</tr>`).join('')}`).join('')}</tbody>
+   <tbody>${groups.map(g => {
+    const open = !!UI.attOpen[g.key];
+    const done = g.m.filter(u => past.some(c => DB.attend[c.id]?.[u.id])).length;
+    return `<tr class="grp"><td colspan="${cs.length + 2}"><button class="exp" data-act="attOpen" data-k="${esc(g.key)}" aria-expanded="${open}">${open ? '−' : '+'} <b>${esc(g.name)}</b></button><span class="mute" style="font-size:13px"> ${g.m.length} 人${past.length ? `・${done} 人有紀錄` : ''}</span></td></tr>`
+      + (open ? g.m.map(u => `<tr><td class="nw">${esc(u.name)}</td>${cs.map(c => cell(c, u)).join('')}${rate(u)}</tr>`).join('') : '');
+  }).join('')}</tbody>
    <tfoot><tr><td>出席人數</td>${cs.map(c => `<td>${DB.attend[c.id] ? Object.values(DB.attend[c.id]).filter(v => v === 'present').length : '—'}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
 }
+ACT.attOpen = el => { const k = el.dataset.k; UI.attOpen[k] = !UI.attOpen[k]; render(); };
 ACT.crTab = el => { UI.crTab = el.dataset.v; render(); };
 ACT.libCat = el => { UI.libCat = el.dataset.v; render(); };
 let libT = 0;
@@ -282,12 +290,22 @@ FORMS.lib = f => {
 ACT.delLib = async el => { const it = libOf(el); if (await askConfirm(`刪除「${esc(it.name)}」？`, '刪除')) { DB.library = DB.library.filter(x => x !== it); if (it.stored) FS.del(it.id); save(); render(); toast('已刪除'); } };
 
 /* 課程維護 */
+/* 上課時間存成「19:00–21:30」一個字串（資料表就是一個文字欄位），
+   介面改用兩個時間選單，不要讓人手打破折號。 */
+function splitTime(t) {
+  const m = String(t || '').match(/(\d{1,2}:\d{2})\s*[–\-~]\s*(\d{1,2}:\d{2})/);
+  if (m) return [m[1].padStart(5, '0'), m[2].padStart(5, '0')];
+  const one = String(t || '').match(/(\d{1,2}:\d{2})/);
+  return [one ? one[1].padStart(5, '0') : '19:00', '21:30'];
+}
 function courseForm(c) {
   const nextNo = Math.max(0, ...coursesAll().map(x => x.no)) + 1;
   return `<form data-form="course" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(c?.id || '')}"><div class="grid2">
    <label class="f full">第幾堂<input name="no" type="number" min="1" required value="${c?.no || nextNo}"></label>
    <label class="f full">課程名稱<input name="title" required value="${esc(c?.title || '')}"></label>
-   <label class="f">日期<input name="date" type="date" required value="${esc(c?.date || TODAY_S)}"></label><label class="f">時間<input name="time" value="${esc(c?.time || '19:00–21:30')}"></label>
+   <label class="f full">日期<input name="date" type="date" required value="${esc(c?.date || TODAY_S)}"></label>
+   <label class="f">開始<input name="t1" type="time" value="${esc(splitTime(c?.time)[0])}"></label>
+   <label class="f">結束<input name="t2" type="time" value="${esc(splitTime(c?.time)[1])}"></label>
    <label class="f full">講師<input name="teacher" value="${esc(c?.teacher || '')}"></label></div>
    <div class="foot">${c ? '<button type="button" class="btn ghost danger" style="margin-right:auto" data-act="delCourse" data-c="' + c.id + '">刪除課程</button>' : ''}<button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">${c ? '儲存' : '新增'}</button></div></form>`;
 }
@@ -295,7 +313,9 @@ ACT.addCourse = () => modal('新增課程', courseForm(null));
 ACT.editCourse = el => modal('編輯課程', courseForm(DB.courses.find(c => c.id === el.dataset.c)));
 ACT.delCourse = async el => { closeModal(); if (await askConfirm('刪除這堂課以及它的連結、檔案與出席紀錄？', '刪除')) { const c = DB.courses.find(x => x.id === el.dataset.c); c && c.files.forEach(f => f.stored && FS.del(f.id)); DB.courses = DB.courses.filter(x => x.id !== el.dataset.c); delete DB.attend[el.dataset.c]; save(); render(); } };
 FORMS.course = f => {
-  const d = { cohort: ALL_CO, no: Number(f.no.value), title: f.title.value.trim(), date: f.date.value, time: f.time.value.trim(), teacher: f.teacher.value.trim() };
+  const t1 = f.t1.value, t2 = f.t2.value;
+  if (t1 && t2 && t2 <= t1) return toast('結束時間要晚於開始時間');
+  const d = { cohort: ALL_CO, no: Number(f.no.value), title: f.title.value.trim(), date: f.date.value, time: t1 && t2 ? `${t1}–${t2}` : (t1 || ''), teacher: f.teacher.value.trim() };
   if (f.id.value) Object.assign(DB.courses.find(c => c.id === f.id.value), d);
   else DB.courses.push({ id: uid('k'), videos: [], files: [], ...d });
   UI.crTab = 'list'; save(); closeModal(); render(); toast('已儲存課程');
