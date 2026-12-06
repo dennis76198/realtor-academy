@@ -859,7 +859,8 @@ function syncTagHTML() {
   if (MODE !== 'live') return `<span id="syncTag"></span>`;
   const S = SYNC;
   const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
-  const warn = S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '';
+  const warn = (S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '')
+    + (S.noTimeCol ? `<span class="synctag hot" title="courses 這張表還沒有 time_text 欄位，課程的上課時間存不進雲端。請跑 supabase/17_course_time.sql。">⚠ 課程時間沒存到雲端</span>` : '');
   // ⚠️ 警告必須包在 id="syncTag" 裡面。放在外面的話，mark() 用 outerHTML 置換時
   //    只會換掉那個 span，先前插入的警告會變成兄弟節點留著，一次疊一個。
   return `<span id="syncTag">${`<span class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>`}${warn}</span>`;
@@ -1348,11 +1349,19 @@ SYNC.push = async function () {
     const ksPrev = new Map(prev.courses.map(k => [k.id, JSON.stringify(k)]));
     const ksDirty = now.courses.filter(k => ksPrev.get(k.id) !== JSON.stringify(k));
     if (ksDirty.length) {
-      const r = await c.from('courses').upsert(ksDirty.map(k => ({
+      /* time_text 是後來加的欄位。資料表還沒補上就整條路掛掉太脆弱 ——
+         課程連帶它底下的教材檔案都推不上去，而且下一次 pull 會把本機
+         剛加的檔案洗掉。偵測到欄位不存在就先不送那一欄，其餘照常。 */
+      const kRow = k => ({
         id: k.id, cohort_id: (k.cohort && k.cohort !== 'all') ? k.cohort : null,
         seq: k.no || null, title: k.title || '(未命名)',
-        lecturer: k.teacher || null, time_text: k.time || null, date: k.date || null
-      })));
+        lecturer: k.teacher || null, date: k.date || null
+      });
+      let r = await c.from('courses').upsert(ksDirty.map(k => ({ ...kRow(k), time_text: k.time || null })));
+      if (r.error && /time_text/.test(r.error.message || '')) {
+        SYNC.noTimeCol = true;
+        r = await c.from('courses').upsert(ksDirty.map(kRow));
+      }
       if (r.error) throw new Error('課程：' + r.error.message);
       // 該堂的影片與檔案整批重寫
       for (const k of ksDirty) {
