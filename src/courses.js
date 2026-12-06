@@ -35,7 +35,7 @@ FS.put = async (id, blob) => {
   await LOCALFS.put(id, blob);                       // 先寫本機，上傳失敗至少自己看得到
   const b = bucket(); if (!b) return;
   const { error } = await b.upload(id, blob, { upsert: true, contentType: blob.type || 'application/octet-stream' });
-  if (error) { toast('檔案上傳雲端失敗：' + error.message); throw error; }
+  if (error) throw new Error(error.message || '雲端檔案空間拒絕這次上傳');
 };
 
 FS.get = async (id) => {
@@ -69,15 +69,19 @@ const coursesFor = co => DB.courses.filter(c => c.cohort === co || (co !== ALL_C
 const LINK_KINDS = { video: '影片', web: '網頁', drive: '雲端資料夾', other: '其他' };
 function thumbHTML(f) { const s = f.data || THUMB.get(f.id); return s ? `<img src="${esc(s)}" alt="">` : f.stored ? `<img data-fid="${esc(f.id)}" alt="">` : ico('img'); }
 async function fileBlob(f, c) { if (f.data) return dataUrlBlob(f.data); if (f.stored) { const b = await FS.get(f.id); if (b) return b; throw new Error('missing'); } return demoFile(f, c); }
+/* ⚠️ 這裡原本沒有接住 FS.put 的錯誤：雲端 Storage 一失敗就整個函式中斷，
+   save / render / toast 全部沒跑到 —— 使用者按了上傳，畫面毫無反應，
+   也不知道檔案去哪了。每個檔案各自接住，成功的照樣存檔，失敗的明確列出。 */
 async function addFiles(files, target) {
   if (!can(ME, 'courseManage')) return;
-  let n = 0; const skip = [];
+  let n = 0; const skip = [], fail = [];
   for (const file of files) {
     const isImg = file.type.startsWith('image/'), isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     if (!isImg && !isPdf) { skip.push(`${file.name}（只收圖檔或 PDF）`); continue; }
     if (file.size > 25 * 1048576) { skip.push(`${file.name}（超過 25 MB）`); continue; }
     const id = uid('d');
-    await FS.put(id, file);
+    try { await FS.put(id, file); }
+    catch (e) { fail.push(`${file.name}：${(e && e.message) || e}`); continue; }
     if (isImg) THUMB.set(id, URL.createObjectURL(file));
     const meta = { id, name: file.name, kind: isImg ? 'image' : 'pdf', size: fmtSize(file.size), stored: true, by: ME.id, at: new Date().toISOString() };
     if (target.course) target.course.files.push(meta);
@@ -85,12 +89,19 @@ async function addFiles(files, target) {
     n++;
   }
   save(); render();
+  if (fail.length) {
+    return modal('有檔案沒有上傳成功', `<div class="syncerr">${fail.map(esc).join('<br>')}</div>
+      <p style="font-size:14px;margin-top:10px">${n ? `另外 ${n} 個檔案上傳成功。` : '這幾個檔案都沒有存進去。'}
+      最常見的原因是雲端的檔案空間還沒設定好（supabase/07_storage.sql 沒跑，或 materials 這個 bucket 不存在）。</p>
+      <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+  }
   toast(n ? `已上傳 ${n} 個檔案${skip.length ? `；略過 ${skip.join('、')}` : ''}` : `沒有上傳：${skip.join('、')}`);
 }
 CHG.upFile = el => {
   const files = [...el.files]; if (!files.length) return;
   const c = el.dataset.c ? DB.courses.find(x => x.id === el.dataset.c) : null;
-  addFiles(files, c ? { course: c } : { cat: UI.libCat && UI.libCat !== 'all' ? UI.libCat : null });
+  // 非同步的錯誤一定要接住，不然失敗時畫面完全沒有反應
+  addFiles(files, c ? { course: c } : { cat: UI.libCat && UI.libCat !== 'all' ? UI.libCat : null }).catch(showActErr);
   el.value = '';
 };
 {
@@ -101,7 +112,7 @@ CHG.upFile = el => {
     const z = zone(e); if (!z) return; e.preventDefault(); z.classList.remove('over');
     const files = [...(e.dataTransfer?.files || [])]; if (!files.length) return;
     const c = z.dataset.drop === 'lib' ? null : DB.courses.find(x => x.id === z.dataset.drop);
-    addFiles(files, c ? { course: c } : { cat: UI.libCat && UI.libCat !== 'all' ? UI.libCat : null });
+    addFiles(files, c ? { course: c } : { cat: UI.libCat && UI.libCat !== 'all' ? UI.libCat : null }).catch(showActErr);
   });
 }
 async function viewImg(f, c) {
