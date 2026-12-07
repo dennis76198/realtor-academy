@@ -71,7 +71,10 @@ render();
    狀態把畫面畫出來（不讓使用者盯著白畫面），等函式庫載好再把真正的登入
    狀態接回來。接回來之後身分若有變，重畫一次。 */
 window.addEventListener('DOMContentLoaded', async () => {
-  if (!SB.ready()) return;
+  /* 元件是 defer 載入的，網路慢或換到備用來源時會晚一點才就緒。
+     以前這裡直接 return，使用者就停在「示範模式」再也接不回雲端。 */
+  for (let i = 0; i < 40 && !SB.ready(); i++) await new Promise(r => setTimeout(r, 250));
+  if (!SB.ready()) { render(); return; }
   try {
     const p = await AUTH.restore();
     if (p) { loginLive(p); return; }
