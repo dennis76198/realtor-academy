@@ -297,10 +297,12 @@ SYNC.backup = function (why) {
 };
 
 SYNC.snapshot = function () {
+  /* 再保險一次：示範資料絕對不送上雲端。 */
+  const real = a => (a || []).filter(x => !x._demo);
   return JSON.parse(JSON.stringify({
-    cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings, intern: DB.intern,
-    listings: DB.listings, shifts: DB.shifts, posts: DB.posts,
-    courses: DB.courses, library: DB.library, attend: DB.attend, reviewed: DB.reviewed
+    cohorts: DB.cohorts, users: real(DB.users), groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings, intern: DB.intern,
+    listings: real(DB.listings), shifts: real(DB.shifts), posts: real(DB.posts),
+    courses: real(DB.courses), library: real(DB.library), attend: DB.attend, reviewed: DB.reviewed
   }));
 };
 

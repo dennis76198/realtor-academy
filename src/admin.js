@@ -610,14 +610,42 @@ ACT.bakDrop = async () => {
   render(); toast('已刪除備份');
 };
 
+/* 作者或案主已經不在名單上的內容。
+   示範資料被推上雲端之後就是這個樣子：貼文還在，作者是早就刪掉的假帳號，
+   畫面上顯示「（已移除）」。真實資料不會這樣 —— 移除學員時他的案件與
+   排班會一起刪掉，所以剩下的孤兒幾乎都是示範資料的殘留。 */
+function orphanContent() {
+  const alive = id => !!IX.u.get(id);
+  return {
+    posts: DB.posts.filter(p => p.by && !alive(p.by)),
+    listings: DB.listings.filter(l => l.uid && !alive(l.uid)),
+    shifts: DB.shifts.filter(x => x.uid && !alive(x.uid))
+  };
+}
+ACT.dropOrphan = async () => {
+  const o = orphanContent(), n = o.posts.length + o.listings.length + o.shifts.length;
+  if (!n) return toast('沒有這樣的內容');
+  if (!(await askConfirm(`刪除這 <b>${n}</b> 筆沒有主人的內容？<br>${o.posts.length} 則貼文（含案源）、${o.listings.length} 件案件、${o.shifts.length} 筆排班。<br>它們的作者已經不在名單上，畫面上顯示「（已移除）」。<br>這個動作無法復原。`, '刪除'))) return;
+  const pid = new Set(o.posts.map(x => x.id)), lid = new Set(o.listings.map(x => x.id)), sid = new Set(o.shifts.map(x => x.id));
+  DB.posts = DB.posts.filter(x => !pid.has(x.id));
+  DB.listings = DB.listings.filter(x => !lid.has(x.id));
+  DB.shifts = DB.shifts.filter(x => !sid.has(x.id));
+  save(); render(); toast(`已刪除 ${n} 筆，正在同步`);
+};
+
 function adData() {
   const b = bakInfo();
+  const o = orphanContent(), on = o.posts.length + o.listings.length + o.shifts.length;
+  const orph = on ? `<div class="card full" style="border-color:var(--hot)"><b class="t-hot">有 ${on} 筆內容的作者已經不在名單上</b>
+    <p class="mute" style="font-size:14px;margin:6px 0 10px">${o.posts.length} 則貼文（含放案源）、${o.listings.length} 件案件、${o.shifts.length} 筆排班。<br>
+    畫面上它們的作者顯示「（已移除）」。這通常是示範資料被推上雲端的殘留 —— 院長、秘書、助教都沒有寫過這些內容。</p>
+    <button class="btn danger" data-act="dropOrphan">刪掉這 ${on} 筆</button></div>` : '';
   const bak = b ? `<div class="card full" style="border-color:var(--hot)"><b class="t-hot">這台電腦有一份被覆蓋前的備份</b>
     <p class="mute" style="font-size:14px;margin:6px 0 10px">留存時間 ${esc(fmtAt(b.at))}（${esc(b.why || '')}）。<br>
     跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌。</p>
     ${b.n ? `<button class="btn pri" data-act="bakRestore">把這 ${b.n} 筆補回來</button> ` : '<p class="mute" style="font-size:14px">目前的資料都有，沒有東西需要補。</p>'}
     <button class="btn ghost" data-act="bakDrop">刪掉備份</button></div>` : '';
-  return bak + `<div class="grid2" style="align-items:start"><div class="card"><b>重設示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把所有資料還原成一開始的範例（這台瀏覽器裡的修改會清掉）。</p><button class="btn danger" data-act="resetDemo">重設示範資料</button></div>
+  return orph + bak + `<div class="grid2" style="align-items:start"><div class="card"><b>重設示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把所有資料還原成一開始的範例（這台瀏覽器裡的修改會清掉）。</p><button class="btn danger" data-act="resetDemo">重設示範資料</button></div>
    <div class="card"><b>匯出全部資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">下載目前所有資料（JSON），之後搬到正式平台時可以直接匯入。</p><button class="btn" data-act="exportJson">${ico('down')}下載 JSON</button></div>
    <div class="card" style="border-color:var(--hot)"><b>清空示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把範例的學員、案件、貼文、排班、課程全部刪掉，留下一個乾淨的系統，再用 Excel 匯入真實名單。排班時段等設定會保留。<br><b class="t-hot">清空後會自動登出。</b></p><button class="btn danger" data-act="clearAll">清空示範資料</button></div></div>`;
 }

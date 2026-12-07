@@ -300,10 +300,14 @@ function seed() {
       }
     });
   });
-  /* 示範資料產生的人要蓋章。登入雲端後 pull 會保留「本機有、雲端沒有」的人
-     （Excel 剛匯入、帳號還沒建好的不能被抹掉），但示範資料一定不屬於那一類，
-     沒有這個記號就會被當成待建帳號的真人，每次重整都復活。 */
-  db.users.forEach(u => { u._demo = 1; });
+  /* 示範資料全部蓋章。
+     人員要蓋，是因為 pull 會保留「本機有、雲端沒有」的人（Excel 剛匯入、
+     帳號還沒建好的不能被抹掉），沒有記號就會被當成待建帳號的真人。
+     案件、貼文、排班、課程也要蓋 —— 登入雲端後的第一次推送會把本機
+     所有東西送上去，示範的案源與提醒就這樣變成院長「沒寫過卻存在」的
+     內容，而且作者是早就刪掉的假帳號，顯示成「（已移除）」。 */
+  [db.users, db.listings, db.posts, db.shifts, db.courses, db.library]
+    .forEach(arr => (arr || []).forEach(x => { x._demo = 1; }));
   return db;
 }
 
@@ -356,6 +360,17 @@ function save() {
     // 雲端模式下，本機只是快取，真正的來源是 Supabase
     try { SYNC.schedule(); } catch (e) { /* 離線就只留本機 */ }
   }, 200);
+}
+/* 雲端模式下不該留著任何示範資料 —— 它們會被推上去變成真的。 */
+function dropDemo() {
+  let n = 0;
+  ['users', 'listings', 'posts', 'shifts', 'courses', 'library'].forEach(k => {
+    const before = (DB[k] || []).length;
+    DB[k] = (DB[k] || []).filter(x => !x._demo);
+    n += before - DB[k].length;
+  });
+  if (n) reindex();
+  return n;
 }
 function resetDemo() { try { localStorage.removeItem(KEY); } catch (e) { /* */ } try { FS.clear(); THUMB.clear(); } catch (e) { /* */ } DB = migrate(seed()); reindex(); }
 /* 清空示範資料。注意不能只是 removeItem —— load() 讀不到東西就會重跑 seed()，
