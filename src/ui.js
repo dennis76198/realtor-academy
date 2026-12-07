@@ -114,15 +114,10 @@ const NAV = [
   ['me', '我的資料', () => true]
 ];
 function route() { const r = (location.hash || '').slice(1); if (FOLDER_RE.test(r) && (!r.endsWith('-src') || ZONES.find(z => z.k === r.split('-')[1]).src)) return r; return NAV.find(n => n[0] === r && n[2](ME)) ? r : 'home'; }
-/* 示範帳號只在連不上雲端時才存在（公開的原型網址還要能試玩）。
-   雲端一旦就緒，這些假身分一律不給 —— 它們的編號跟真人重疊，
-   點下去會變成「登入成功但是別人」。 */
-function demoAccounts() {
-  if (SB.ready()) return [];
-  const c5 = DB.users.filter(u => isStu(u) && u.cohort === latestCohort());
-  const leader = c5.find(u => u.isLeader), mem = c5.find(u => !u.isLeader && u.leaderId), fresh = c5.find(u => !u.isLeader && !u.leaderId);
-  return [['A001', '院長'], ['S001', '秘書'], ['T001', '助教'], ['G001', '守護長'], ['L001', '法務長'], [leader?.id, '組長'], [mem?.id, '學員'], [fresh?.id, '新學員']].filter(a => a[0] && IX.u.get(a[0]));
-}
+/* 示範帳號已經全面停用。
+   它們的編號跟真人重疊，出現在登入頁只會讓學員以為自己該用那些帳號；
+   連不上雲端時更會把人帶進假資料裡。正式上線後不該再有這條路。 */
+function demoAccounts() { return []; }
 function shell(inner, r) {
   const pend = can(ME, 'review') ? DB.listings.filter(l => l.week === CUR_WEEK && pendingReview(l)).length : 0;
   const menu = UI.menu ? `<div class="menu" role="menu">
@@ -250,7 +245,7 @@ V.login = () => `<div class="login">
    <form data-form="login" class="grid" style="display:grid;gap:12px">
     <label class="f">學員編號<input id="lgId" name="id" autocomplete="username" placeholder="例如 5-002" required></label>
     <label class="f">密碼<input id="lgPw" name="pw" type="password" autocomplete="current-password" required></label>
-    <div id="lgErr" class="t-hot" role="alert"></div>
+    <div id="lgErr" class="t-hot" role="alert">${SB.ready() ? '' : '⚠ 連不上雲端服務（可能是網路或公司防火牆擋住）。請檢查網路後重新整理，這個狀態下無法登入。'}</div>
     <button class="btn pri" type="submit">登入</button>
    </form>
    ${demoAccounts().length ? `<div><p class="mute" style="font-size:14px;margin-bottom:8px">原型示範帳號（密碼都是 1234），點一下直接進入：</p>
@@ -274,10 +269,9 @@ FORMS.login = async f => {
     return;
   }
 
-  // 雲端還沒載好（或離線）：維持原型行為，公開的示範網址照樣能試玩
-  const u = DB.users.find(x => x.id.toUpperCase() === id);
-  if (!u || u.pw !== pw) { err.textContent = '編號或密碼不正確'; return; }
-  loginAs(u.id);
+  /* 連不上雲端就不要假裝驗證過 —— 以前這裡會退回本機示範資料，
+     學員看到的是「編號或密碼不正確」，真正的原因卻是元件沒載到。 */
+  err.textContent = '連不上雲端服務，沒辦法驗證帳號。請檢查網路後重新整理頁面再試。';
 };
 
 /* 線上模式登入成功：把 profiles 那一列接成畫面在用的 user 物件。
