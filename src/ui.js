@@ -296,8 +296,10 @@ async function loginLive(p) {
      東西一定要先送上去，不然重新整理一次就永遠消失。
      上次同步成功的樣子存在 localStorage，重新整理後才判斷得出哪些沒推成功。 */
   SYNC.loadSnap();
+  /* 無條件先留一份。第一次用新版的裝置還沒有上次同步的記錄，判斷不出
+     哪些沒推成功 —— 那種情況下這份備份是唯一的退路。 */
+  SYNC.backup(SYNC._snap ? '登入前' : '登入前（這台還沒有同步記錄）');
   if (SYNC.hasUnsynced()) {
-    SYNC.backup('登入時發現有還沒同步的資料');
     SYNC.on = true;                       // push 需要這個旗標
     await SYNC.push();
     if (SYNC.state === 'error') {
