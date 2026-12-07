@@ -4058,9 +4058,14 @@ function bakInfo() {
     const b = JSON.parse(raw); if (!b || !b.db) return null;
     const miss = { listings: [], shifts: [], posts: [], logs: [] };
     const has = (arr, id) => (arr || []).some(x => x.id === id);
-    (b.db.listings || []).forEach(x => { if (!has(DB.listings, x.id)) miss.listings.push(x); });
-    (b.db.shifts || []).forEach(x => { if (!has(DB.shifts, x.id)) miss.shifts.push(x); });
-    (b.db.posts || []).forEach(x => { if (!has(DB.posts, x.id)) miss.posts.push(x); });
+    /* ⚠️ 備份是登入前存的，舊版開機會先灌一整套示範資料，所以備份裡
+       混著幾百筆假資料。不濾掉的話，「補回來」會把假排班、假案件
+       全部塞進正式資料。只認得出主人的真實資料才補。 */
+    const real = x => !x._demo;
+    const owned = x => !x.uid || IX.u.get(x.uid);
+    (b.db.listings || []).forEach(x => { if (real(x) && owned(x) && !has(DB.listings, x.id)) miss.listings.push(x); });
+    (b.db.shifts || []).forEach(x => { if (real(x) && owned(x) && !has(DB.shifts, x.id)) miss.shifts.push(x); });
+    (b.db.posts || []).forEach(x => { if (real(x) && (!x.by || IX.u.get(x.by)) && !has(DB.posts, x.id)) miss.posts.push(x); });
     const nowLogs = (DB.intern || {}).logs || {};
     Object.entries(((b.db.intern || {}).logs) || {}).forEach(([uid2, days]) =>
       Object.entries(days || {}).forEach(([d, lo]) => { if (!(nowLogs[uid2] || {})[d]) miss.logs.push({ uid: uid2, day: d, log: lo }); }));
@@ -4118,7 +4123,10 @@ function adData() {
     <button class="btn danger" data-act="dropOrphan">刪掉這 ${on} 筆</button></div>` : '';
   const bak = b ? `<div class="card full" style="border-color:var(--hot)"><b class="t-hot">這台電腦有一份被覆蓋前的備份</b>
     <p class="mute" style="font-size:14px;margin:6px 0 10px">留存時間 ${esc(fmtAt(b.at))}（${esc(b.why || '')}）。<br>
-    跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌。</p>
+    跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌。<br>
+    <span class="mute">（已排除示範資料，以及主人已經不在名單上的紀錄）</span></p>
+    ${b.miss.listings.length ? `<p style="font-size:14px;margin:0 0 10px"><b>案件</b>：${b.miss.listings.slice(0, 8).map(x => esc(`${uName(x.uid)}／${x.title || '未命名'}`)).join('、')}${b.miss.listings.length > 8 ? ' …' : ''}</p>` : ''}
+    ${b.miss.shifts.length ? `<p style="font-size:14px;margin:0 0 10px"><b>排班</b>：${[...new Set(b.miss.shifts.map(x => uName(x.uid)))].slice(0, 8).map(esc).join('、')}${b.miss.shifts.length > 8 ? ' …' : ''}</p>` : ''}
     ${b.n ? `<button class="btn pri" data-act="bakRestore">把這 ${b.n} 筆補回來</button> ` : '<p class="mute" style="font-size:14px">目前的資料都有，沒有東西需要補。</p>'}
     <button class="btn ghost" data-act="bakDrop">刪掉備份</button></div>` : '';
   /* 雲端模式下不提供產生示範資料 —— 產生出來只會在下次登入被清掉，
