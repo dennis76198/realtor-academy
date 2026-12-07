@@ -1070,6 +1070,7 @@ SYNC.pull = async function () {
 
     reindex();
     this._snap = this.snapshot();
+    this.saveSnap();
     this.on = true;
     this.mark('ok');
     return true;
@@ -1095,7 +1096,29 @@ SYNC.pull = async function () {
   }
 };
 
+const SNAPK = 'shizhan-sync-snap';      // 上次同步成功時的樣子
+const BAKK = 'shizhan-unsynced-bak';    // 被雲端蓋掉之前的最後一份本機資料
+
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
+SYNC.saveSnap = function () {
+  try { localStorage.setItem(SNAPK, JSON.stringify(this._snap)); } catch (e) { /* 空間不足就算了，頂多少一層保護 */ }
+};
+SYNC.loadSnap = function () {
+  try { const s = localStorage.getItem(SNAPK); if (s) this._snap = JSON.parse(s); } catch (e) { this._snap = null; }
+};
+/* 本機有、雲端還沒有的東西。重新整理之後 _snap 從 localStorage 讀回來，
+   才判斷得出來。 */
+SYNC.hasUnsynced = function () {
+  if (!this._snap) return false;
+  return JSON.stringify(this._snap) !== JSON.stringify(this.snapshot());
+};
+/* 要被雲端蓋掉之前，先把本機這份留一份 —— 推不上去的時候這是唯一的退路 */
+SYNC.backup = function (why) {
+  try {
+    localStorage.setItem(BAKK, JSON.stringify({ at: new Date().toISOString(), why, db: this.snapshot() }));
+  } catch (e) { /* 存不下就算了 */ }
+};
+
 SYNC.snapshot = function () {
   return JSON.parse(JSON.stringify({
     cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings, intern: DB.intern,
@@ -1523,6 +1546,7 @@ SYNC.push = async function () {
     }
 
     this._snap = now;
+    this.saveSnap();
     this.mark('ok');
   } catch (e) {
     // 失敗就不要更新快照，下次 save 會再試一次同一批差異
@@ -2231,6 +2255,25 @@ async function loginLive(p) {
   try { localStorage.setItem(KEY + '-me', u.id); } catch (e) { /* */ }
   if (location.hash.slice(1) && route() !== location.hash.slice(1)) location.hash = 'home';
   render();
+
+  /* ⚠️ 下面的 pull 會用雲端那份蓋掉本機 —— 所以「本機有、雲端還沒有」的
+     東西一定要先送上去，不然重新整理一次就永遠消失。
+     上次同步成功的樣子存在 localStorage，重新整理後才判斷得出哪些沒推成功。 */
+  SYNC.loadSnap();
+  if (SYNC.hasUnsynced()) {
+    SYNC.backup('登入時發現有還沒同步的資料');
+    SYNC.on = true;                       // push 需要這個旗標
+    await SYNC.push();
+    if (SYNC.state === 'error') {
+      SYNC.on = false;
+      modal('有資料還沒送上雲端', `<div class="syncerr">${esc(SYNC.msg)}</div>
+        <p style="font-size:14px;margin-top:10px">這台電腦上有還沒同步成功的資料。為了不蓋掉它們，<b>這次先不從雲端重新載入</b>。</p>
+        <p style="font-size:14px">把上面這段訊息給工程師處理好再重整；在那之前不要清除瀏覽器資料。</p>
+        <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+      render();
+      return;
+    }
+  }
 
   // 把雲端那份灌進來蓋掉本機快取，這樣全院看到的才是同一份
   if (await SYNC.pull()) {

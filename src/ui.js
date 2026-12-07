@@ -292,6 +292,25 @@ async function loginLive(p) {
   if (location.hash.slice(1) && route() !== location.hash.slice(1)) location.hash = 'home';
   render();
 
+  /* ⚠️ 下面的 pull 會用雲端那份蓋掉本機 —— 所以「本機有、雲端還沒有」的
+     東西一定要先送上去，不然重新整理一次就永遠消失。
+     上次同步成功的樣子存在 localStorage，重新整理後才判斷得出哪些沒推成功。 */
+  SYNC.loadSnap();
+  if (SYNC.hasUnsynced()) {
+    SYNC.backup('登入時發現有還沒同步的資料');
+    SYNC.on = true;                       // push 需要這個旗標
+    await SYNC.push();
+    if (SYNC.state === 'error') {
+      SYNC.on = false;
+      modal('有資料還沒送上雲端', `<div class="syncerr">${esc(SYNC.msg)}</div>
+        <p style="font-size:14px;margin-top:10px">這台電腦上有還沒同步成功的資料。為了不蓋掉它們，<b>這次先不從雲端重新載入</b>。</p>
+        <p style="font-size:14px">把上面這段訊息給工程師處理好再重整；在那之前不要清除瀏覽器資料。</p>
+        <div class="foot"><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+      render();
+      return;
+    }
+  }
+
   // 把雲端那份灌進來蓋掉本機快取，這樣全院看到的才是同一份
   if (await SYNC.pull()) {
     const mine = IX.u.get(u.id);

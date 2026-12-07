@@ -242,6 +242,7 @@ SYNC.pull = async function () {
 
     reindex();
     this._snap = this.snapshot();
+    this.saveSnap();
     this.on = true;
     this.mark('ok');
     return true;
@@ -267,7 +268,29 @@ SYNC.pull = async function () {
   }
 };
 
+const SNAPK = 'shizhan-sync-snap';      // 上次同步成功時的樣子
+const BAKK = 'shizhan-unsynced-bak';    // 被雲端蓋掉之前的最後一份本機資料
+
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
+SYNC.saveSnap = function () {
+  try { localStorage.setItem(SNAPK, JSON.stringify(this._snap)); } catch (e) { /* 空間不足就算了，頂多少一層保護 */ }
+};
+SYNC.loadSnap = function () {
+  try { const s = localStorage.getItem(SNAPK); if (s) this._snap = JSON.parse(s); } catch (e) { this._snap = null; }
+};
+/* 本機有、雲端還沒有的東西。重新整理之後 _snap 從 localStorage 讀回來，
+   才判斷得出來。 */
+SYNC.hasUnsynced = function () {
+  if (!this._snap) return false;
+  return JSON.stringify(this._snap) !== JSON.stringify(this.snapshot());
+};
+/* 要被雲端蓋掉之前，先把本機這份留一份 —— 推不上去的時候這是唯一的退路 */
+SYNC.backup = function (why) {
+  try {
+    localStorage.setItem(BAKK, JSON.stringify({ at: new Date().toISOString(), why, db: this.snapshot() }));
+  } catch (e) { /* 存不下就算了 */ }
+};
+
 SYNC.snapshot = function () {
   return JSON.parse(JSON.stringify({
     cohorts: DB.cohorts, users: DB.users, groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings, intern: DB.intern,
@@ -695,6 +718,7 @@ SYNC.push = async function () {
     }
 
     this._snap = now;
+    this.saveSnap();
     this.mark('ok');
   } catch (e) {
     // 失敗就不要更新快照，下次 save 會再試一次同一批差異
