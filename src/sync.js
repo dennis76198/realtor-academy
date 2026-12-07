@@ -172,7 +172,9 @@ SYNC.pull = async function () {
       stats: stBy[x.id] || {}, clients: clBy[x.id] || [], feedback: fbBy[x.id] || [],
       closed: x.closed_week || null,
       deal: x.deal_week ? { week: x.deal_week, price: Number(x.deal_price || 0), fee: Number(x.deal_fee || 0), client: x.deal_client || null } : null,
-      review: x.review || null,
+      /* 資料庫的 review 是受限字串（confirmed / need_info），畫面用的是
+         { state: 'ok' | 'info' } 物件。兩邊在這裡換算。 */
+      review: x.review ? { state: x.review === 'confirmed' ? 'ok' : 'info' } : null,
     })).filter(l => l.uid);
 
     DB.shifts = sh.data.map(x => ({ id: x.id, uid: U2N.get(x.user_id) || '', date: x.date, start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5) })).filter(x => x.uid);
@@ -444,7 +446,12 @@ SYNC.push = async function () {
         closed_week: l.closed || null,
         deal_week: l.deal?.week || null, deal_price: l.deal?.price ?? null,
         deal_fee: l.deal?.fee ?? null, deal_client: l.deal?.client || null,
-        review: l.review || null, updated_at: new Date().toISOString(),
+        /* ⚠️ 這裡原本直接把整個 review 物件丟進去，但資料庫那一欄是
+           text 而且有 check (review in ('confirmed','need_info'))。
+           結果每一次案件推送都被擋下來，整批同步跟著中斷 —— 後面的排班、
+           貼文、實習、設定全都推不上去。要換算成約定的字串。 */
+        review: l.review ? (l.review.state === 'ok' ? 'confirmed' : 'need_info') : null,
+        updated_at: new Date().toISOString(),
       })).filter(r => r.owner_id);
       if (rows.length) { const r = await c.from('listings').upsert(rows); if (r.error) throw new Error('案件：' + r.error.message); }
 
