@@ -2093,27 +2093,48 @@ let renderPending = false;
    只認 #app 裡面 [data-form] 底下的欄位 —— 彈出視窗是獨立建立與銷毀的，
    不歸這裡管。 */
 let skipRestore = null;      // 剛送出的那張表單要清空，不要又被填回去
+const FIELDS = '#app input, #app select, #app textarea';
+/* 每個欄位要有一把跨重畫仍然相同的鑰匙。表單裡用「表單名＋欄位名」；
+   零散的欄位（搜尋框、後台直接編輯的姓名欄）沒有 name，就用 id，
+   再不然用它身上的 data-* —— 那些本來就是拿來識別自己的。 */
+function fieldKey(el) {
+  const f = el.closest('[data-form]');
+  if (f && el.name) return 'f:' + f.dataset.form + '|' + el.name;
+  if (el.id) return 'i:' + el.id;
+  const d = el.dataset || {};
+  if (d.chg || d.inp) return 'd:' + (d.chg || d.inp) + '|' + (d.id || d.u || d.c || d.k || d.d || '');
+  return null;
+}
 function formSnap() {
   const m = new Map();
-  $$('#app [data-form] [name]').forEach(el => {
-    const f = el.closest('[data-form]'); if (!f || el.type === 'file') return;
-    const k = f.dataset.form + '|' + el.name;
+  m.inForm = new Set();
+  $$(FIELDS).forEach(el => {
+    if (el.type === 'file' || el.type === 'button' || el.type === 'submit') return;
+    const k = fieldKey(el); if (!k) return;
+    if (k.startsWith('f:')) m.inForm.add(k);
     if (el.type === 'checkbox' || el.type === 'radio') m.set(k + '|' + el.value, el.checked);
     else m.set(k, el.value);
   });
   const a = document.activeElement;
-  if (a && a.name && a.closest && a.closest('#app [data-form]')) {
-    m.focus = a.closest('[data-form]').dataset.form + '|' + a.name;
-    try { m.pos = a.selectionStart; } catch (e) { /* select 沒有游標位置 */ }
+  if (a && a.closest && a.closest('#app')) {
+    const k = fieldKey(a);
+    if (k) { m.focus = k; try { m.pos = a.selectionStart; } catch (e) { /* select 沒有游標位置 */ } }
   }
   return m;
 }
 function formRestore(m) {
-  if (!m.size) return;
-  $$('#app [data-form] [name]').forEach(el => {
-    const f = el.closest('[data-form]'); if (!f || el.type === 'file') return;
-    if (skipRestore && f.dataset.form === skipRestore) return;
-    const k = f.dataset.form + '|' + el.name;
+  if (!m.size) { skipRestore = null; return; }
+  let focusEl = null;
+  $$(FIELDS).forEach(el => {
+    if (el.type === 'file' || el.type === 'button' || el.type === 'submit') return;
+    const k = fieldKey(el); if (!k) return;
+    if (k === m.focus) focusEl = el;
+    const f = el.closest('[data-form]');
+    if (skipRestore && f && f.dataset.form === skipRestore) return;
+    /* 表單欄位一律還原（那是使用者正在填的草稿）。
+       零散欄位的值是從資料來的，只還原「剛剛游標就在上面」的那一個 ——
+       其他的讓它顯示最新資料，不要用舊值蓋掉別人改過的東西。 */
+    if (!k.startsWith('f:') && k !== m.focus) return;
     if (el.type === 'checkbox' || el.type === 'radio') {
       const v = m.get(k + '|' + el.value); if (v !== undefined) el.checked = v;
     } else {
@@ -2124,12 +2145,7 @@ function formRestore(m) {
     }
   });
   skipRestore = null;
-  if (m.focus) {
-    const el = $$('#app [data-form] [name]').find(x => {
-      const f = x.closest('[data-form]'); return f && f.dataset.form + '|' + x.name === m.focus;
-    });
-    if (el) { try { el.focus({ preventScroll: true }); if (m.pos != null && el.setSelectionRange) el.setSelectionRange(m.pos, m.pos); } catch (e) { /* */ } }
-  }
+  if (focusEl) { try { focusEl.focus({ preventScroll: true }); if (m.pos != null && focusEl.setSelectionRange) focusEl.setSelectionRange(m.pos, m.pos); } catch (e) { /* */ } }
 }
 function render() {
   if (typingNow()) { renderPending = true; return; }
@@ -2142,8 +2158,9 @@ function render() {
   const isF = r.startsWith('f-');
   const snap = formSnap();
   app.innerHTML = shell(isF ? V.folder(r) : V[r](), isF ? 'home' : r);
-  formRestore(snap);
+  // 抽屜是畫完才補上的，所以要等它進來再還原，否則抽屜裡的表單救不到
   if (UI.drawer && V.drawer) app.insertAdjacentHTML('beforeend', V.drawer());
+  formRestore(snap);
   AFTER[r] && AFTER[r]();
   lastRoute = r;
   window.scrollTo(0, y);
