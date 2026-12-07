@@ -36,7 +36,9 @@ function syncTagHTML() {
   const S = SYNC;
   const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
   const warn = (S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '')
-    + (S.noTimeCol ? `<span class="synctag hot" title="courses 這張表還沒有 time_text 欄位，課程的上課時間存不進雲端。請跑 supabase/17_course_time.sql。">⚠ 課程時間沒存到雲端</span>` : '');
+    + (S.noTimeCol ? `<span class="synctag hot" title="courses 這張表還沒有 time_text 欄位，課程的上課時間存不進雲端。請跑 supabase/17_course_time.sql。">⚠ 課程時間沒存到雲端</span>` : '')
+    + (S.softWarn ? `<span class="synctag hot" title="${esc(S.softWarn)}">⚠ 有一項清理沒成功</span>` : '')
+    + (S.keptLocal ? `<span class="synctag hot" title="這台裝置上有 ${S.keptLocal} 筆資料雲端還沒有，已經保留下來並重新送出。">⚠ ${S.keptLocal} 筆待上傳</span>` : '');
   // ⚠️ 警告必須包在 id="syncTag" 裡面。放在外面的話，mark() 用 outerHTML 置換時
   //    只會換掉那個 span，先前插入的警告會變成兄弟節點留著，一次疊一個。
   return `<span id="syncTag">${`<span class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>`}${warn}</span>`;
@@ -91,6 +93,9 @@ SYNC.pull = async function () {
     for (const r of [co, gr, pf, ls, su, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv]) {
       if (r.error) { const e = new Error(r.error.message); e.code = r.error.code; throw e; }
     }
+
+    /* 下面會用雲端那份整個換掉本機，所以先把覆蓋前的留著 */
+    const localWas = { listings: DB.listings || [], shifts: DB.shifts || [], posts: DB.posts || [] };
 
     U2N.clear(); N2U.clear();
     pf.data.forEach(p => mapUser(p.id, p.student_no));
@@ -184,10 +189,12 @@ SYNC.pull = async function () {
        推上去（推送失敗、或剛好還沒輪到），重整一次就不見了。
        所以凡是「上次同步時還不存在」的本機項目，一律留下來等下次推送。
        上次同步就有、現在雲端沒有的，那是別人真的刪掉了，照常移除。 */
+    let kept = 0;
     const keepLocal = (key, cloud) => {
       const was = new Set((((this._snap || {})[key]) || []).map(x => x.id));
       const now = new Set(cloud.map(x => x.id));
-      const mine = (DB[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo);
+      const mine = (localWas[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo);
+      kept += mine.length;
       return mine.length ? cloud.concat(mine) : cloud;
     };
     DB.listings = keepLocal('listings', DB.listings);
@@ -226,6 +233,10 @@ SYNC.pull = async function () {
     const sRow = (se.data || []).find(x => x.key === 'shift');
     if (sRow && sRow.value) DB.settings.shift = { ...DB.settings.shift, ...sRow.value };
     if (!DB.settings.shift.closed) DB.settings.shift.closed = [];
+
+    DB.posts = keepLocal('posts', DB.posts);
+    this.keptLocal = kept;
+    if (kept) setTimeout(() => { try { SYNC.schedule(); } catch (e) { /* */ } }, 0);
 
     DB.attend = {};
     at.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (DB.attend[r.course_id] ||= {})[n] = r.status; });
@@ -685,6 +696,10 @@ SYNC.push = async function () {
         if (days.length) { const r = await c.from('intern_logs').delete().eq('intern_id', uid2).in('day', days); if (r.error) throw new Error('刪實習日誌：' + r.error.message); }
       }
 
+      /* 以下都是清理：刪掉已經不成立的動態、收回的鼓勵。失敗不該擋住
+         真正的資料（任務、日誌、檢核都已經在上面寫完了）。 */
+      const soft = async (fn, what) => { try { const r = await fn(); if (r && r.error) SYNC.softWarn = what + '：' + r.error.message; } catch (e) { SYNC.softWarn = what + '：' + ((e && e.message) || e); } };
+
       /* 動態與鼓勵：只會新增或整則刪掉，不會改內容 */
       const hadF = new Set((A.feed || []).map(x => x.id));
       const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: ts(x.at) }));
@@ -696,10 +711,10 @@ SYNC.push = async function () {
       const nowF = new Set((B.feed || []).map(x => x.id));
       const delF = (A.feed || []).filter(x => !nowF.has(x.id)).map(x => x.id);
       /* 動態會因為任務取消而自動撤掉，不是只有院長手動刪 —— 本人與幹部都要推得動 */
-      if (delF.length) { const r = await c.from('intern_feed').delete().in('id', delF); if (r.error) throw new Error('刪實習動態：' + r.error.message); }
+      if (delF.length) await soft(() => c.from('intern_feed').delete().in('id', delF), '刪實習動態');
       const nowC = new Set((B.cheers || []).map(x => x.id));
       const delC = (A.cheers || []).filter(x => !nowC.has(x.id) && (amAdmin || x.from === ME.id)).map(x => x.id);
-      if (delC.length) { const r = await c.from('intern_cheers').delete().in('id', delC); if (r.error) throw new Error('收回鼓勵：' + r.error.message); }
+      if (delC.length) await soft(() => c.from('intern_cheers').delete().in('id', delC), '收回鼓勵');
 
       /* 讚：資料庫規則是一人一列，所以只動自己那幾列 */
       if (myUid) {
