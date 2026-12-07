@@ -1409,8 +1409,8 @@ SYNC.push = async function () {
       for (const k of ksDirty) {
         let d = await c.from('course_assets').delete().eq('course_id', k.id); if (d.error) throw new Error('課程教材：' + d.error.message);
         const rows = [
-          ...(k.videos || []).map(v => ({ id: v.id, course_id: k.id, kind: 'video', name: v.title || '影片', url: v.url || null })),
-          ...(k.files || []).map(f => ({ id: f.id, course_id: k.id, kind: f.kind, name: f.name, storage_path: f.stored ? f.id : null, note: f.size || null, uploaded_by: N2U.get(f.by) || null, created_at: ts(f.at) })),
+          ...(k.videos || []).map(v => ({ id: v.id, course_id: k.id, kind: 'video', name: v.title || '影片', url: v.url || null, created_at: ts(v.at) })),
+          ...(k.files || []).map(f => ({ id: f.id, course_id: k.id, kind: f.kind || 'pdf', name: f.name || '未命名檔案', storage_path: f.stored ? f.id : null, note: f.size || null, uploaded_by: N2U.get(f.by) || null, created_at: ts(f.at) })),
         ];
         if (rows.length) { d = await c.from('course_assets').insert(rows); if (d.error) throw new Error('課程教材：' + d.error.message); }
       }
@@ -1421,7 +1421,7 @@ SYNC.push = async function () {
       const libGone = prev.library.filter(a => !now.library.some(b => b.id === a.id)).map(a => a.id);
       if (libGone.length) { const r = await c.from('course_assets').delete().in('id', libGone); if (r.error) throw new Error('刪教材：' + r.error.message); }
       const rows = now.library.map(x => ({
-        id: x.id, course_id: null, kind: x.kind, name: x.name, url: x.url || null,
+        id: x.id, course_id: null, kind: x.kind || 'pdf', name: x.name || '未命名檔案', url: x.url || null,
         storage_path: x.stored ? x.id : null, category: x.cat || null, note: x.size || null,
         uploaded_by: N2U.get(x.by) || null, created_at: ts(x.at)
       }));
