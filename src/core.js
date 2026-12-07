@@ -346,9 +346,14 @@ function reindex() {
   IX = { u: new Map(DB.users.map(u => [u.id, u])), c: new Map(DB.cohorts.map(c => [c.id, c])), p: new Map(DB.posts.map(p => [p.id, p])), l: new Map(DB.listings.map(l => [l.id, l])), byUser: new Map() };
   for (const l of DB.listings) { if (!IX.byUser.has(l.uid)) IX.byUser.set(l.uid, []); IX.byUser.get(l.uid).push(l); }
 }
+const EMPTY_DB = () => ({ v: 1, cohorts: [], users: [], listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: {}, library: [], groupPlan: {} });
+/* 全新的瀏覽器一律從空的開始，不再先灌一份示範資料。
+   以前會灌，是為了讓公開網址能直接試玩；但示範登入早就停用了，沒有人
+   看得到那份資料，它唯一的作用反而是在第一次登入時被推上雲端，變成
+   「院長沒寫過卻存在」的案源與提醒。要看示範資料的話，後台有按鈕。 */
 function load() {
   try { const s = localStorage.getItem(KEY); if (s) { const d = JSON.parse(s); if (d && d.v === 1) { DB = migrate(d); reindex(); return; } } } catch (e) { /* 無法讀取 */ }
-  DB = migrate(seed()); reindex();
+  DB = migrate(EMPTY_DB()); reindex();
 }
 let saveT = 0;
 function save() {

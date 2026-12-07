@@ -645,7 +645,12 @@ function adData() {
     跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌。</p>
     ${b.n ? `<button class="btn pri" data-act="bakRestore">把這 ${b.n} 筆補回來</button> ` : '<p class="mute" style="font-size:14px">目前的資料都有，沒有東西需要補。</p>'}
     <button class="btn ghost" data-act="bakDrop">刪掉備份</button></div>` : '';
-  return orph + bak + `<div class="grid2" style="align-items:start"><div class="card"><b>重設示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把所有資料還原成一開始的範例（這台瀏覽器裡的修改會清掉）。</p><button class="btn danger" data-act="resetDemo">重設示範資料</button></div>
+  /* 雲端模式下不提供產生示範資料 —— 產生出來只會在下次登入被清掉，
+     中間還有被推上雲端的風險。要展示的話用另一個瀏覽器、不要登入。 */
+  const demoCard = MODE === 'live'
+    ? `<div class="card"><b>示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 0">雲端模式下不產生示範資料。這套系統現在跑的是真實資料，示範資料只會混淆視聽，而且有被推上雲端的風險。</p></div>`
+    : `<div class="card"><b>重設示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把所有資料還原成一開始的範例（這台瀏覽器裡的修改會清掉）。</p><button class="btn danger" data-act="resetDemo">重設示範資料</button></div>`;
+  return orph + bak + `<div class="grid2" style="align-items:start">${demoCard}
    <div class="card"><b>匯出全部資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">下載目前所有資料（JSON），之後搬到正式平台時可以直接匯入。</p><button class="btn" data-act="exportJson">${ico('down')}下載 JSON</button></div>
    <div class="card" style="border-color:var(--hot)"><b>清空示範資料</b><p class="mute" style="font-size:14px;margin:6px 0 12px">把範例的學員、案件、貼文、排班、課程全部刪掉，留下一個乾淨的系統，再用 Excel 匯入真實名單。排班時段等設定會保留。<br><b class="t-hot">清空後會自動登出。</b></p><button class="btn danger" data-act="clearAll">清空示範資料</button></div></div>`;
 }
