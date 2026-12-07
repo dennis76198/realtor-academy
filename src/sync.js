@@ -268,6 +268,11 @@ SYNC.pull = async function () {
   }
 };
 
+/* created_at 這類欄位在資料庫是 not null，但本機舊資料不一定有 at
+   （示範資料、早期匯入的都可能沒有）。送出 null 會讓整批推送失敗，
+   而且錯誤訊息指向資料表，很難想到源頭在這裡。一律補成現在時間。 */
+const ts = v => v || new Date().toISOString();
+
 const SNAPK = 'shizhan-sync-snap';      // 上次同步成功時的樣子
 const BAKK = 'shizhan-unsynced-bak';    // 被雲端蓋掉之前的最後一份本機資料
 
@@ -444,7 +449,7 @@ SYNC.push = async function () {
           name: b.name || null, id_no: b.idNo || null, birth: b.birth || null,
           tel: b.tel || null, mobile: b.mobile || null, email: b.email || null,
           city: null, district: null, addr: b.addr || null,
-          job: b.job || null, updated_at: b.at || new Date().toISOString()
+          job: b.job || null, updated_at: ts(b.at)
         });
         if (r.error) throw new Error(r.error.code === 'PGRST205'
           ? '報名資料：雲端還沒有 lic_forms 這張表，請先在 Supabase 跑 13_lic_forms.sql'
@@ -491,7 +496,7 @@ SYNC.push = async function () {
         /* 回饋是院長、秘書、助教寫的。學員改自己的案件時不能連回饋一起重寫，
            不然等於要去新增別人的那幾列，會被 RLS 擋下來。 */
         if (amStaff) {
-          const fbRows = (l.feedback || []).map(x => ({ id: x.id, listing_id: l.id, author_id: N2U.get(x.by) || null, body: x.text || '', created_at: x.at }));
+          const fbRows = (l.feedback || []).map(x => ({ id: x.id, listing_id: l.id, author_id: N2U.get(x.by) || null, body: x.text || '', created_at: ts(x.at) }));
           r = await c.from('listing_feedback').delete().eq('listing_id', l.id); if (r.error) throw new Error('回饋：' + r.error.message);
           if (fbRows.length) { r = await c.from('listing_feedback').insert(fbRows); if (r.error) throw new Error('回饋：' + r.error.message); }
         }
@@ -516,14 +521,14 @@ SYNC.push = async function () {
       const KNOWN = ['id', 'zone', 'kind', 'by', 'at', 'title', 'body', 'cohort', 'pinned', 'replies', 'interest'];
       const rows = poDirty.map(x => {
         const extra = {}; Object.keys(x).forEach(k => { if (!KNOWN.includes(k)) extra[k] = x[k]; });
-        return { id: x.id, zone: x.zone, kind: x.kind || 'note', author_id: N2U.get(x.by) || null, title: x.title || null, body: x.body || null, cohort_id: x.cohort || 'all', pinned: !!x.pinned, payload: extra, created_at: x.at };
+        return { id: x.id, zone: x.zone, kind: x.kind || 'note', author_id: N2U.get(x.by) || null, title: x.title || null, body: x.body || null, cohort_id: x.cohort || 'all', pinned: !!x.pinned, payload: extra, created_at: ts(x.at) };
       });
       const r0 = await c.from('posts').upsert(rows); if (r0.error) throw new Error('貼文：' + r0.error.message);
       for (const x of poDirty) {
         if (amAdmin) {
           // 管理者可以整則重寫，最單純
           let r = await c.from('post_replies').delete().eq('post_id', x.id); if (r.error) throw new Error('留言：' + r.error.message);
-          const rr = (x.replies || []).map(v => ({ id: v.id, post_id: x.id, author_id: N2U.get(v.by) || null, body: v.text || '', created_at: v.at }));
+          const rr = (x.replies || []).map(v => ({ id: v.id, post_id: x.id, author_id: N2U.get(v.by) || null, body: v.text || '', created_at: ts(v.at) }));
           if (rr.length) { r = await c.from('post_replies').insert(rr); if (r.error) throw new Error('留言：' + r.error.message); }
           r = await c.from('post_interest').delete().eq('post_id', x.id); if (r.error) throw new Error('我想接：' + r.error.message);
           const ii = (x.interest || []).map(n => N2U.get(n)).filter(Boolean).map(u => ({ post_id: x.id, user_id: u }));
@@ -539,7 +544,7 @@ SYNC.push = async function () {
         const rGone = mineWas.filter(v => !mineNow.some(w => w.id === v.id)).map(v => v.id);
         if (rGone.length) { const r = await c.from('post_replies').delete().in('id', rGone); if (r.error) throw new Error('刪留言：' + r.error.message); }
         const rNew = mineNow.filter(v => JSON.stringify(v) !== JSON.stringify(mineWas.find(w => w.id === v.id) || null))
-          .map(v => ({ id: v.id, post_id: x.id, author_id: myUid, body: v.text || '', created_at: v.at }));
+          .map(v => ({ id: v.id, post_id: x.id, author_id: myUid, body: v.text || '', created_at: ts(v.at) }));
         if (rNew.length) { const r = await c.from('post_replies').upsert(rNew); if (r.error) throw new Error('留言：' + r.error.message); }
 
         const iNow = (x.interest || []).includes(ME.id), iWas = (was.interest || []).includes(ME.id);
@@ -574,7 +579,7 @@ SYNC.push = async function () {
         let d = await c.from('course_assets').delete().eq('course_id', k.id); if (d.error) throw new Error('課程教材：' + d.error.message);
         const rows = [
           ...(k.videos || []).map(v => ({ id: v.id, course_id: k.id, kind: 'video', name: v.title || '影片', url: v.url || null })),
-          ...(k.files || []).map(f => ({ id: f.id, course_id: k.id, kind: f.kind, name: f.name, storage_path: f.stored ? f.id : null, note: f.size || null, uploaded_by: N2U.get(f.by) || null, created_at: f.at })),
+          ...(k.files || []).map(f => ({ id: f.id, course_id: k.id, kind: f.kind, name: f.name, storage_path: f.stored ? f.id : null, note: f.size || null, uploaded_by: N2U.get(f.by) || null, created_at: ts(f.at) })),
         ];
         if (rows.length) { d = await c.from('course_assets').insert(rows); if (d.error) throw new Error('課程教材：' + d.error.message); }
       }
@@ -587,7 +592,7 @@ SYNC.push = async function () {
       const rows = now.library.map(x => ({
         id: x.id, course_id: null, kind: x.kind, name: x.name, url: x.url || null,
         storage_path: x.stored ? x.id : null, category: x.cat || null, note: x.size || null,
-        uploaded_by: N2U.get(x.by) || null, created_at: x.at
+        uploaded_by: N2U.get(x.by) || null, created_at: ts(x.at)
       }));
       if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
     }
@@ -666,10 +671,10 @@ SYNC.push = async function () {
 
       /* 動態與鼓勵：只會新增或整則刪掉，不會改內容 */
       const hadF = new Set((A.feed || []).map(x => x.id));
-      const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: x.at }));
+      const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: ts(x.at) }));
       if (newF.length) { const r = await c.from('intern_feed').upsert(newF); if (r.error) throw new Error('實習動態：' + r.error.message); }
       const hadC = new Set((A.cheers || []).map(x => x.id));
-      const newC = (B.cheers || []).filter(x => !hadC.has(x.id) && x.from === ME.id && U(x.to)).map(x => ({ id: x.id, to_id: U(x.to), from_id: U(x.from), sticker: x.sticker, body: x.body || null, created_at: x.at }));
+      const newC = (B.cheers || []).filter(x => !hadC.has(x.id) && x.from === ME.id && U(x.to)).map(x => ({ id: x.id, to_id: U(x.to), from_id: U(x.from), sticker: x.sticker, body: x.body || null, created_at: ts(x.at) }));
       if (newC.length) { const r = await c.from('intern_cheers').upsert(newC); if (r.error) throw new Error('實習鼓勵：' + r.error.message); }
 
       const nowF = new Set((B.feed || []).map(x => x.id));

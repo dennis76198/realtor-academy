@@ -29,6 +29,9 @@ const SB = {
   },
 
   ready() { return !!this.client(); },
+  /* 元件是 defer 載入的，開場那一刻本來就還沒好。要等開機流程真的等過
+     一輪、確認載不進來，才算「連不上」—— 否則登入頁一打開就先嚇人一跳。 */
+  failed: false,
 
   /* 編號 → 內部 email。編號一律轉小寫，避免 A001 / a001 被當成兩個帳號。 */
   emailOf(no) { return String(no || '').trim().toLowerCase() + '@' + this.domain; }
