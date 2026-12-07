@@ -1010,6 +1010,20 @@ SYNC.pull = async function () {
 
     DB.shifts = sh.data.map(x => ({ id: x.id, uid: U2N.get(x.user_id) || '', date: x.date, start: x.start_time.slice(0, 5), end: x.end_time.slice(0, 5) })).filter(x => x.uid);
 
+    /* ⚠️ 到這裡為止，案件、排班、貼文都是「用雲端那份整個換掉本機」。
+       本機有、雲端沒有的東西會在這一刻消失 —— 學員剛貼的案件如果還沒
+       推上去（推送失敗、或剛好還沒輪到），重整一次就不見了。
+       所以凡是「上次同步時還不存在」的本機項目，一律留下來等下次推送。
+       上次同步就有、現在雲端沒有的，那是別人真的刪掉了，照常移除。 */
+    const keepLocal = (key, cloud) => {
+      const was = new Set((((this._snap || {})[key]) || []).map(x => x.id));
+      const now = new Set(cloud.map(x => x.id));
+      const mine = (DB[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo);
+      return mine.length ? cloud.concat(mine) : cloud;
+    };
+    DB.listings = keepLocal('listings', DB.listings);
+    DB.shifts = keepLocal('shifts', DB.shifts);
+
     const prBy = {}, piBy = {};
     pr.data.forEach(r => (prBy[r.post_id] ||= []).push({ id: r.id, by: U2N.get(r.author_id) || '', at: r.created_at, text: r.body }));
     pi.data.forEach(r => { const n = U2N.get(r.user_id); if (n) (piBy[r.post_id] ||= []).push(n); });
