@@ -49,6 +49,14 @@ function syncTagHTML() {
 const U2N = new Map();   // uuid → student_no
 const N2U = new Map();   // student_no → uuid
 function mapUser(uuid, no) { if (uuid && no) { U2N.set(uuid, no); N2U.set(no, uuid); } }
+/* ⚠️ 編號 ↔ 帳號的對照表原本只在 pull 時建立。
+   但登入流程是「先把沒同步的資料推上去，再拉雲端那份」—— 推的時候
+   對照表還是空的，於是貼文的作者寫成 null（顯示成「？（已移除）」），
+   案件更慘，對不出主人會被整筆丟掉。
+   本機的使用者身上就有帳號編號（_uuid），推之前先從這裡補起來。 */
+function mapLocal() {
+  (DB.users || []).forEach(u => { if (u && u._uuid) mapUser(u._uuid, u.id); });
+}
 
 /* ---------- 取回全部（登入後一次） ---------- */
 SYNC.pull = async function () {
@@ -371,6 +379,7 @@ SYNC.push = async function () {
   if (JSON.stringify(prev) === JSON.stringify(now)) return;
 
   this._busy = true; this.mark('pushing');
+  mapLocal();                       // pull 還沒跑過也要有對照表
   try {
     /* 先看自己是誰。管理用的表（梯次、小組、課程、教材、出席、課程場次）
        在資料庫端只開放給院長與秘書 —— 學員照推會被 RLS 擋下來，而且是

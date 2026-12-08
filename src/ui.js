@@ -544,7 +544,12 @@ FORMS.post = f => {
   const data = { title: fd.get('title').trim(), body: (fd.get('body') || '').trim(), cohort: fd.get('cohort') || 'all' };
   if (k === 'note') data.pinned = !!fd.get('pinned');
   if (k === 'source') data.src = { city: fd.get('city'), district: fd.get('district'), type: fd.get('type'), price: Number(fd.get('price')) || 0, layout: fd.get('layout').trim(), size: Number(fd.get('size')) || 0, link: safeUrl(fd.get('link').trim()) };
-  if (id) { Object.assign(IX.p.get(id), data, { edited: new Date().toISOString() }); toast('已更新'); }
+  if (id) {
+    const old = IX.p.get(id);
+    // 作者遺失的舊貼文（顯示成「已移除」），由管理者編輯時順手補回來
+    if (!old.by || !IX.u.get(old.by)) data.by = ME.id;
+    Object.assign(old, data, { edited: new Date().toISOString() }); toast('已更新');
+  }
   else { DB.posts.push({ id: uid('P'), zone: z, kind: k, by: ME.id, at: new Date().toISOString(), pinned: false, replies: [], interest: [], ...data }); toast('已發布'); }
   UI.compose = null; save(); render();
 };
