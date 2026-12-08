@@ -518,9 +518,14 @@ function srcHTML(p) {
     if (!p.body) return '';
     /* 案源的文案常常是整篇貼上來的，攤開會把整張首頁撐爆。
        超過一定長度就收起來，點一下展開；短的照常全顯示。 */
-    const long = p.body.length > 90 || (p.body.match(/\n/g) || []).length > 2;
+    /* 收合時只顯示第一段，省略號直接接在文字後面。
+       原本是用 CSS 的行數裁切，但文案裡有空行，裁到空行時省略號就
+       單獨佔掉一行 —— 既浪費高度又難看。改成直接截字，不會有這問題。 */
     const open = UI.open['srcb' + p.id];
-    return `<div class="note${long && !open ? ' clamp' : ''}">${esc(p.body)}</div>`
+    const first = p.body.split(/\n\s*\n/)[0].trim();
+    const head = first.length > 110 ? first.slice(0, 110).trimEnd() : first;
+    const long = head.length < p.body.trim().length;
+    return `<div class="note">${open || !long ? esc(p.body) : esc(head) + '…'}</div>`
       + (long ? `<button class="lk srcmore" data-act="srcMore" data-id="${p.id}">${open ? '收起' : '展開全文'}</button>` : '');
   })()}
    ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" style="font-size:14px">看物件資料</a>` : ''}
