@@ -497,7 +497,15 @@ function srcHTML(p) {
   return `<article class="src"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap"><h4>${p.pinned ? '<span class="tag red">置頂</span> ' : ''}${esc(p.title)}</h4></div>
    <div class="price">${nf(s.price)}<small>萬</small></div>
    <div class="meta">${[`${s.city || ''}${s.district || ''}`, s.type, s.layout, s.size ? s.size + ' 坪' : ''].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('・')}</div>
-   ${p.body ? `<div class="note">${esc(p.body)}</div>` : ''}
+   ${(() => {
+    if (!p.body) return '';
+    /* 案源的文案常常是整篇貼上來的，攤開會把整張首頁撐爆。
+       超過一定長度就收起來，點一下展開；短的照常全顯示。 */
+    const long = p.body.length > 160 || (p.body.match(/\n/g) || []).length > 4;
+    const open = UI.open['srcb' + p.id];
+    return `<div class="note${long && !open ? ' clamp' : ''}">${esc(p.body)}</div>`
+      + (long ? `<button class="lk srcmore" data-act="srcMore" data-id="${p.id}">${open ? '收起' : '展開全文'}</button>` : '');
+  })()}
    ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" style="font-size:14px">看物件資料</a>` : ''}
    <div class="pmeta"><span><b>${p.interest.length}</b> 位想接</span>${isStaff(ME) && p.interest.length ? `<span>${p.interest.map(i => esc(uName(i))).join('、')}</span>` : ''}<button class="lk" data-act="toggleRep" data-id="${p.id}">回饋 ${p.replies.length}</button></div>
    ${rep ? `<div class="replies">${p.replies.map(r => `<div class="reply">${seal(sealCh(IX.u.get(r.by)), 'sm')}<div><b>${esc(uName(r.by))}</b> <span class="mute" style="font-size:13px">${fmtAt(r.at)}</span><br>${esc(r.text)}</div></div>`).join('')}<form data-form="reply" class="row" style="flex-wrap:nowrap"><input type="hidden" name="pid" value="${p.id}"><input id="rp-${p.id}" name="text" placeholder="回饋這個案源…" required style="flex:1 1 auto"><button class="btn sm">送出</button></form></div>` : ''}
@@ -522,6 +530,7 @@ function citySelects(city, district, pre) {
   return `<label class="f">縣市<select name="city" id="${pre}City" data-chg="city" data-pre="${pre}">${Object.keys(CITIES).map(c => opt(c, c, city)).join('')}</select></label><label class="f">區域<select name="district" id="${pre}Dist">${CITIES[city].map(d => opt(d, d, district)).join('')}</select></label>`;
 }
 CHG.city = el => { const d = document.getElementById(el.dataset.pre + 'Dist'); d.innerHTML = CITIES[el.value].map(x => opt(x, x)).join(''); };
+ACT.srcMore = el => { const k = 'srcb' + el.dataset.id; UI.open[k] = !UI.open[k]; render(); };
 ACT.compose = el => { UI.compose = { z: el.dataset.z, k: el.dataset.k }; render(); $('#cpT')?.focus(); };
 ACT.cancelCompose = () => { UI.compose = null; render(); };
 ACT.editPost = el => { const p = IX.p.get(el.dataset.id); UI.compose = { z: p.zone, k: p.kind, id: p.id }; render(); $('#cpT')?.focus(); };

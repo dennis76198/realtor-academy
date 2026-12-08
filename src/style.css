@@ -636,3 +636,6 @@ a.lname{color:var(--slate)}
 .attt th .lk small{display:block}
 .attt th .lk:hover{color:var(--red);text-decoration:underline}
 .ver{display:block;font-size:11px;color:var(--mute);margin-bottom:4px}
+/* 案源文案太長就先收起來，點「展開全文」才整篇顯示 */
+.src .note.clamp{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.src .srcmore{background:none;border:0;padding:4px 0 0;color:var(--red);font:inherit;font-size:13.5px;cursor:pointer;text-decoration:underline}
