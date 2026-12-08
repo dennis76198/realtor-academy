@@ -518,7 +518,7 @@ function srcHTML(p) {
     if (!p.body) return '';
     /* 案源的文案常常是整篇貼上來的，攤開會把整張首頁撐爆。
        超過一定長度就收起來，點一下展開；短的照常全顯示。 */
-    const long = p.body.length > 160 || (p.body.match(/\n/g) || []).length > 4;
+    const long = p.body.length > 90 || (p.body.match(/\n/g) || []).length > 2;
     const open = UI.open['srcb' + p.id];
     return `<div class="note${long && !open ? ' clamp' : ''}">${esc(p.body)}</div>`
       + (long ? `<button class="lk srcmore" data-act="srcMore" data-id="${p.id}">${open ? '收起' : '展開全文'}</button>` : '');

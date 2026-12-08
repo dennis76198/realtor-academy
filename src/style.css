@@ -159,12 +159,10 @@ label.f>span{color:var(--mute);font-weight:500}
 .zh h2{font:700 20px/1.2 "Noto Serif TC",serif}
 .zh .mute{font-size:13.5px}
 .zh .acts{margin-left:auto}
-/* 左右等寬，而且每一欄自己是一個直向容器 —— 收藏夾用 margin-top:auto
-   壓到底，兩欄的收藏夾就會落在同一條水平線上。 */
-.zcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:stretch}
-.zcols>div{display:flex;flex-direction:column;min-width:0}
-.zcols .zbody{flex:1 1 auto}
-.zcols .fold{margin-top:auto}
+/* 左右等寬。收藏夾緊接在自己那一欄的內容後面（不壓到底）—— 右邊的
+   案源卡片收得夠短，兩邊的收藏夾就落在差不多的高度。 */
+.zcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
+.zcols>div{min-width:0}
 .zcols>div>h3{font-size:15px;color:var(--mute);font-weight:600;margin:12px 0 2px}
 @media(max-width:900px){.zones{grid-template-columns:minmax(0,1fr)}.zcols{grid-template-columns:minmax(0,1fr)}}
 .post{padding:12px 0;border-top:1px solid var(--line)}
@@ -646,5 +644,5 @@ a.lname{color:var(--slate)}
 .attt th .lk:hover{color:var(--red);text-decoration:underline}
 .ver{display:block;font-size:11px;color:var(--mute);margin-bottom:4px}
 /* 案源文案太長就先收起來，點「展開全文」才整篇顯示 */
-.src .note.clamp{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.src .note.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .src .srcmore{background:none;border:0;padding:4px 0 0;color:var(--red);font:inherit;font-size:13.5px;cursor:pointer;text-decoration:underline}
