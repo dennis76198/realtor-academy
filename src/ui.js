@@ -525,11 +525,23 @@ function srcHTML(p) {
     const first = p.body.split(/\n\s*\n/)[0].trim();
     const head = first.length > 110 ? first.slice(0, 110).trimEnd() : first;
     const long = head.length < p.body.trim().length;
-    return `<div class="note">${open || !long ? esc(p.body) : esc(head) + '…'}</div>`
-      + (long ? `<button class="lk srcmore" data-act="srcMore" data-id="${p.id}">${open ? '收起' : '展開全文'}</button>` : '');
+    return `<div class="note">${open || !long ? esc(p.body) : esc(head) + '…'}</div>`;
   })()}
-   ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" style="font-size:14px">看物件資料</a>` : ''}
-   <div class="pmeta"><span><b>${p.interest.length}</b> 位想接</span>${isStaff(ME) && p.interest.length ? `<span>${p.interest.map(i => esc(uName(i))).join('、')}</span>` : ''}<button class="lk" data-act="toggleRep" data-id="${p.id}">回饋 ${p.replies.length}</button></div>
+   ${(() => {
+    /* 展開全文、看物件資料、想接與回饋原本各佔一行，三行只放三個連結，
+       案源卡片被拉得很長。併成同一列。 */
+    const open = UI.open['srcb' + p.id];
+    const first = (p.body || '').split(/\n\s*\n/)[0].trim();
+    const head = first.length > 110 ? first.slice(0, 110).trimEnd() : first;
+    const long = !!p.body && head.length < p.body.trim().length;
+    return `<div class="srcbar">
+      ${long ? `<button class="lk" data-act="srcMore" data-id="${p.id}">${open ? '收起' : '展開全文'}</button>` : ''}
+      ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">看物件資料</a>` : ''}
+      <button class="lk" data-act="toggleRep" data-id="${p.id}">回饋 ${p.replies.length}</button>
+      <span class="mute"><b>${p.interest.length}</b> 位想接</span>
+      ${isStaff(ME) && p.interest.length ? `<span class="mute">${p.interest.map(i => esc(uName(i))).join('、')}</span>` : ''}
+    </div>`;
+  })()}
    ${rep ? `<div class="replies">${p.replies.map(r => `<div class="reply">${seal(sealCh(IX.u.get(r.by)), 'sm')}<div><b>${esc(uName(r.by))}</b> <span class="mute" style="font-size:13px">${fmtAt(r.at)}</span><br>${esc(r.text)}</div></div>`).join('')}<form data-form="reply" class="row" style="flex-wrap:nowrap"><input type="hidden" name="pid" value="${p.id}"><input id="rp-${p.id}" name="text" placeholder="回饋這個案源…" required style="flex:1 1 auto"><button class="btn sm">送出</button></form></div>` : ''}
    ${stu ? `<div class="acts"><button class="btn sm${mine ? ' dark' : ''}" data-act="interest" data-id="${p.id}" aria-pressed="${mine}">${mine ? '已表達想接' : '我想接'}</button><button class="btn sm" data-act="src2case" data-id="${p.id}">轉成我的案件</button></div>` : ''}
    ${postMeta(p)}</article>`;

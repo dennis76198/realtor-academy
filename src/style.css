@@ -645,3 +645,8 @@ a.lname{color:var(--slate)}
 .ver{display:block;font-size:11px;color:var(--mute);margin-bottom:4px}
 /* 案源文案太長就先收起來，點「展開全文」才整篇顯示 */
 .src .srcmore{background:none;border:0;padding:4px 0 0;color:var(--red);font:inherit;font-size:13.5px;cursor:pointer;text-decoration:underline}
+/* 案源卡片的操作列：展開全文、看物件資料、回饋、想接人數排成同一列 */
+.src .srcbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:6px;font-size:13.5px}
+.src .srcbar .lk,.src .srcbar a{background:none;border:0;padding:0;color:var(--red);font:inherit;cursor:pointer;text-decoration:underline}
+.src .srcbar .mute{color:var(--mute)}
+.src .srcbar .mute b{color:var(--ink)}
