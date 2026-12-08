@@ -307,7 +307,12 @@ SYNC.pull = async function () {
    而且錯誤訊息指向資料表，很難想到源頭在這裡。一律補成現在時間。 */
 const ts = v => v || new Date().toISOString();
 
-const SNAPK = 'shizhan-sync-snap';      // 上次同步成功時的樣子
+/* ⚠️ 這個名字帶版本號，而且是故意的。
+   今天稍早有一版會把「本機還沒上傳的項目」也寫進這份記錄，等於宣告
+   它們已經在雲端。那份錯誤的記錄留在每個人的瀏覽器裡，會讓新版程式
+   繼續誤判：既然「已經同步過」，pull 時看到雲端沒有就刪掉。
+   換個名字，舊的那份自然失效，所有裝置都從乾淨的狀態重新開始。 */
+const SNAPK = 'shizhan-sync-snap-v2';   // 上次同步成功時的樣子
 const BAKK = 'shizhan-unsynced-bak';    // 被雲端蓋掉之前的最後一份本機資料
 
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
@@ -316,6 +321,7 @@ SYNC.saveSnap = function () {
 };
 SYNC.loadSnap = function () {
   try { const s = localStorage.getItem(SNAPK); if (s) this._snap = JSON.parse(s); } catch (e) { this._snap = null; }
+  try { localStorage.removeItem('shizhan-sync-snap'); } catch (e) { /* 舊版留下的，清掉 */ }
 };
 /* 本機有、雲端還沒有的東西。重新整理之後 _snap 從 localStorage 讀回來，
    才判斷得出來。 */
