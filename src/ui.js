@@ -450,12 +450,15 @@ function zoneHTML(z) {
   const acts = mine ? `<div class="acts"><button class="btn sm" data-act="compose" data-z="${z.k}" data-k="note">＋ 發布提醒</button>${z.src ? `<button class="btn sm" data-act="compose" data-z="${z.k}" data-k="source">＋ ${z.src}</button>` : ''}</div>` : '';
   const comp = UI.compose && UI.compose.z === z.k ? composer(z) : '';
   const list = (arr, isSrc) => {
-    const recent = arr.filter(onHome), show = recent.slice(0, HOME_N);
+    /* 提醒有時效性，過了一週就收進收藏夾；案源不一樣 —— 它是推薦清單，
+       一週沒有新案不代表舊的不能看，所以一律顯示最新的三則。 */
+    const recent = isSrc ? arr : arr.filter(onHome);
+    const show = recent.slice(0, HOME_N);
     const older = arr.length - recent.length, more = recent.length - show.length;
     const fold = `<a class="fold" href="#f-${z.k}${isSrc ? '-src' : ''}">${ico('folder')}<span>${isSrc ? z.src : zl.n + '提醒'}收藏夾</span><b>${arr.length}</b><span class="mute">${[older ? `${older} 則超過一週` : '', more > 0 ? `本週另有 ${more} 則` : ''].filter(Boolean).join('・')}</span><span aria-hidden="true">›</span></a>`;
     return (show.length ? show.map(isSrc ? srcHTML : postHTML).join('') : `<div class="empty" style="margin-top:10px;padding:16px">最近一週沒有新${isSrc ? '案源' : '提醒'}</div>`) + (arr.length ? fold : '');
   };
-  const head = `<div class="zh">${seal(zl.s, z.k === 'dean' ? 'fill' : '')}<h2>${z.t}</h2><span class="mute">首頁顯示最近一週的 ${HOME_N} 則</span>${acts}</div>`;
+  const head = `<div class="zh">${seal(zl.s, z.k === 'dean' ? 'fill' : '')}<h2>${z.t}</h2><span class="mute">提醒顯示最近一週的 ${HOME_N} 則${z.src ? `，${z.src}顯示最新 ${HOME_N} 則` : ''}</span>${acts}</div>`;
   if (z.src) {
     return `<section class="zone${z.k === 'dean' ? ' wide' : ''}" id="z-${z.k}">${head}${comp}<div class="${z.k === 'dean' ? 'zcols' : ''}"><div><h3>${zl.n}提醒</h3>${list(notes, false)}</div><div><h3>${z.src}</h3><div class="srcs">${list(srcs, true)}</div></div></div></section>`;
   }

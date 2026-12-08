@@ -454,7 +454,11 @@ a.lname{color:var(--slate)}
 @media(max-width:640px){.lib{grid-template-columns:48px minmax(0,1fr)}.lic,.lthumb{width:48px;height:48px}.lact{grid-column:1/-1;justify-content:flex-start}}
 
 /* 專區收藏夾 */
-.fold{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;margin:8px 0 6px;border-radius:8px;background:var(--panel);color:var(--ink);text-decoration:none;font-size:14.5px}
+/* 收藏夾只是入口，不該跟內容搶版面 —— 壓低高度與字級 */
+.fold{display:flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;margin:6px 0 4px;border-radius:7px;background:var(--panel);color:var(--mute);text-decoration:none;font-size:13px}
+.fold:hover{color:var(--ink)}
+.fold .ic{width:15px;height:15px}
+.fold b{color:var(--ink)}
 .fold:hover{background:var(--panel2)}
 .fold b{font-variant-numeric:tabular-nums}
 .fold .mute{margin-left:auto;font-size:13px;text-align:right}
