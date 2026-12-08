@@ -184,6 +184,20 @@ function formSnap() {
   }
   return m;
 }
+/* 還原之後要重新觸發的「連動選單」。
+   它們的共通點是：只負責依另一個欄位重建自己的選項，不會寫進任何資料。
+   不重新觸發的話，會出現「縣市已經換成台北市，區域還停在板橋區」——
+   因為區域的選項是用重畫當下的縣市產生的，還原只改了縣市那一格。
+   ⚠️ 只能放這種純畫面的；會存檔的（例如改姓名）放進來就會變成
+   每次重畫都偷偷存一次。 */
+const RESTORE_HOOKS = ['city', 'msCo', 'crRep'];
+function runRestoreHooks() {
+  $$('#app [data-chg]').forEach(el => {
+    if (RESTORE_HOOKS.includes(el.dataset.chg) && CHG[el.dataset.chg]) {
+      try { CHG[el.dataset.chg](el); } catch (e) { /* 連動失敗不該擋住畫面 */ }
+    }
+  });
+}
 function formRestore(m) {
   if (!m.size) { skipRestore = null; return; }
   let focusEl = null;
@@ -205,6 +219,17 @@ function formRestore(m) {
       if (el.tagName === 'SELECT') { if ([...el.options].some(o => o.value === v)) el.value = v; }
       else el.value = v;
     }
+  });
+  /* 先讓連動選單依還原後的值重建選項，再還原一次 —— 第一輪時
+     「區域」的選項還是舊縣市的，塞不進去。 */
+  runRestoreHooks();
+  $$(FIELDS).forEach(el => {
+    if (el.tagName !== 'SELECT') return;
+    const k = fieldKey(el); if (!k || !k.startsWith('f:')) return;
+    const f = el.closest('[data-form]');
+    if (skipRestore && f && f.dataset.form === skipRestore) return;
+    const v = m.get(k);
+    if (v !== undefined && [...el.options].some(o => o.value === v)) el.value = v;
   });
   skipRestore = null;
   if (focusEl) { try { focusEl.focus({ preventScroll: true }); if (m.pos != null && focusEl.setSelectionRange) focusEl.setSelectionRange(m.pos, m.pos); } catch (e) { /* */ } }
