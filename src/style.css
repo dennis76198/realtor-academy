@@ -174,7 +174,9 @@ label.f>span{color:var(--mute);font-weight:500}
 .src h4{font-size:16px}
 .src .price{font:700 24px/1 Inter,sans-serif;white-space:nowrap}
 .src .price small{font-size:14px;font-weight:500;color:var(--mute);margin-left:2px}
-.src .note{font-size:14px}
+/* 案源的說明要保留貼上去的換行與空行，跟「提醒」一致 ——
+   同一段文案在兩邊看起來要一樣。 */
+.src .note{font-size:14px;white-space:pre-wrap}
 .src .acts{margin-top:auto;padding-top:6px}
 .replies{border-top:1px solid var(--line);margin-top:6px;padding-top:8px;display:grid;gap:8px}
 .reply{display:flex;gap:8px;font-size:14px}
