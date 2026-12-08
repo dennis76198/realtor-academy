@@ -167,11 +167,17 @@ function fieldKey(el) {
   if (d.chg || d.inp) return 'd:' + (d.chg || d.inp) + '|' + (d.id || d.u || d.c || d.k || d.d || '');
   return null;
 }
+/* ⚠️ 隱藏欄位一律不碰。
+   它們帶的是「這張表單在做什麼」—— 是提醒還是案源、在編輯哪一則、
+   屬於哪個專區 —— 不是使用者填的內容。還原它們會造成：開了「放案源」，
+   卻因為上一次開的是「發布提醒」而被還原成提醒，送出去就變成提醒；
+   更糟的是 id 被還原，等於去改到別人那一則。 */
+const SKIP_TYPES = ['file', 'button', 'submit', 'hidden', 'reset', 'image'];
 function formSnap() {
   const m = new Map();
   m.inForm = new Set();
   $$(FIELDS).forEach(el => {
-    if (el.type === 'file' || el.type === 'button' || el.type === 'submit') return;
+    if (SKIP_TYPES.includes(el.type)) return;
     const k = fieldKey(el); if (!k) return;
     if (k.startsWith('f:')) m.inForm.add(k);
     if (el.type === 'checkbox' || el.type === 'radio') m.set(k + '|' + el.value, el.checked);
@@ -202,7 +208,7 @@ function formRestore(m) {
   if (!m.size) { skipRestore = null; return; }
   let focusEl = null;
   $$(FIELDS).forEach(el => {
-    if (el.type === 'file' || el.type === 'button' || el.type === 'submit') return;
+    if (SKIP_TYPES.includes(el.type)) return;
     const k = fieldKey(el); if (!k) return;
     if (k === m.focus) focusEl = el;
     const f = el.closest('[data-form]');
