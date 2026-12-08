@@ -456,13 +456,21 @@ function zoneHTML(z) {
     const show = recent.slice(0, HOME_N);
     const older = arr.length - recent.length, more = recent.length - show.length;
     const fold = `<a class="fold" href="#f-${z.k}${isSrc ? '-src' : ''}">${ico('folder')}<span>${isSrc ? z.src : zl.n + '提醒'}收藏夾</span><b>${arr.length}</b><span class="mute">${[older ? `${older} 則超過一週` : '', more > 0 ? `本週另有 ${more} 則` : ''].filter(Boolean).join('・')}</span><span aria-hidden="true">›</span></a>`;
-    return (show.length ? show.map(isSrc ? srcHTML : postHTML).join('') : `<div class="empty" style="margin-top:10px;padding:16px">最近一週沒有新${isSrc ? '案源' : '提醒'}</div>`) + (arr.length ? fold : '');
+    return {
+      body: show.length ? show.map(isSrc ? srcHTML : postHTML).join('')
+        : `<div class="empty" style="margin-top:10px;padding:16px">${isSrc ? '還沒有案源' : '最近一週沒有新提醒'}</div>`,
+      fold: arr.length ? fold : ''
+    };
   };
   const head = `<div class="zh">${seal(zl.s, z.k === 'dean' ? 'fill' : '')}<h2>${z.t}</h2><span class="mute">提醒顯示最近一週的 ${HOME_N} 則${z.src ? `，${z.src}顯示最新 ${HOME_N} 則` : ''}</span>${acts}</div>`;
   if (z.src) {
-    return `<section class="zone${z.k === 'dean' ? ' wide' : ''}" id="z-${z.k}">${head}${comp}<div class="${z.k === 'dean' ? 'zcols' : ''}"><div><h3>${zl.n}提醒</h3>${list(notes, false)}</div><div><h3>${z.src}</h3><div class="srcs">${list(srcs, true)}</div></div></div></section>`;
+    const n = list(notes, false), sc = list(srcs, true);
+    /* 收藏夾放在欄位的最後一個子元素，再用 margin-top:auto 壓到底 ——
+       這樣左右兩欄的收藏夾會對齊在同一條水平線上。 */
+    return `<section class="zone${z.k === 'dean' ? ' wide' : ''}" id="z-${z.k}">${head}${comp}<div class="${z.k === 'dean' ? 'zcols' : ''}"><div><h3>${zl.n}提醒</h3><div class="zbody">${n.body}</div>${n.fold}</div><div><h3>${z.src}</h3><div class="zbody"><div class="srcs">${sc.body}</div></div>${sc.fold}</div></div></section>`;
   }
-  return `<section class="zone" id="z-${z.k}">${head}${comp}<div class="posts">${list(notes, false)}</div></section>`;
+  const n2 = list(notes, false);
+  return `<section class="zone" id="z-${z.k}">${head}${comp}<div class="posts">${n2.body}</div>${n2.fold}</section>`;
 }
 /* ---- 專區收藏夾 ---- */
 const FOLDER_RE = /^f-(dean|secretary|ta|guardian|legal)(-src)?$/;
