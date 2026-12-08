@@ -43,8 +43,22 @@ document.addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault();
   // 送出之後那張表單要是空的，不要被「保留填寫內容」又填回去
   skipRestore = f.dataset.form;
-  FORMS[f.dataset.form] && FORMS[f.dataset.form](f);
+  /* 送出原本完全沒有接住例外 —— 處理函式一丟錯就什麼都不會發生，
+     使用者只看到「按了沒反應」，跟點擊那一層一樣要接住並顯示。 */
+  try { FORMS[f.dataset.form] && FORMS[f.dataset.form](f); }
+  catch (err) { showActErr(err); }
 });
+/* 有必填欄位沒填時，瀏覽器會直接擋下送出，連 submit 事件都不會發生 ——
+   那個欄位如果剛好捲出畫面，使用者就只感覺到「按了沒反應」。
+   攔下來講清楚是哪一欄，並捲到它旁邊。 */
+document.addEventListener('invalid', e => {
+  const el = e.target;
+  if (!el.closest || !el.closest('form[data-form]')) return;
+  const lab = el.closest('label');
+  const name = (lab ? lab.textContent.trim().split('\n')[0].slice(0, 12) : '') || el.name || '這個欄位';
+  toast(el.validity.valueMissing ? `還沒填「${name}」` : `「${name}」的格式不對`);
+  try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (x) { /* */ }
+}, true);
 /* 打字時被擋下來的重畫，等游標離開再補 */
 document.addEventListener('focusout', () => setTimeout(() => { if (renderPending && !typingNow()) render(); }, 0));
 document.addEventListener('change', e => {
