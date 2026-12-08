@@ -73,7 +73,7 @@ ACT.deal = el => dealModal(IX.l.get(el.dataset.id));
 function dealModal(l, cid) {
   const wk = UI.caseWeek || CUR_WEEK;
   modal(`${seal('成', 'fill')}標記成交`, `<form data-form="deal" style="display:grid;gap:12px"><input type="hidden" name="id" value="${l.id}"><p><b>${esc(l.title)}</b>・開價 ${nf(l.price)} 萬</p>
-   <div class="grid2"><label class="f">成交總價（萬）<input name="price" id="dlP" type="number" min="0" required value="${l.price}"></label><label class="f">服務費（萬）<span>選填</span><input name="fee" type="number" min="0" step="0.1"></label>
+   <div class="grid2"><label class="f">成交總價（萬）<input name="price" id="dlP" type="number" min="0" required value="${l.price}"></label><label class="f">服務費（萬）<span>選填</span><input name="fee" type="number" min="0" step="any"></label>
    <label class="f">成交週<select name="week">${weeksBack(8).map(w => opt(w, wkLabel(w), wk)).join('')}</select></label>
    <label class="f">成交客戶<select name="client">${opt('', '（未指定）')}${l.clients.map(c => opt(c.id, c.name || '未命名', cid)).join('')}</select></label></div>
    <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">確認成交</button></div></form>`);
@@ -95,7 +95,7 @@ function caseForm(l, pre = {}) {
    <label class="f">類型<select name="type">${TYPES.map(t => opt(t, t, v.type || '電梯大樓')).join('')}</select></label>
    <label class="f">總價（萬）<input name="price" type="number" min="0" required value="${esc(v.price ?? '')}"></label>
    <label class="f">格局<input name="layout" value="${esc(v.layout || '')}" placeholder="3房2廳2衛"></label>
-   <label class="f">坪數<input name="size" type="number" min="0" step="0.1" value="${esc(v.size ?? '')}"></label>
+   <label class="f">坪數<input name="size" type="number" min="0" step="any" value="${esc(v.size ?? '')}"></label>
    <label class="f">發文日期<input name="posted" type="date" required value="${esc(v.posted || TODAY_S)}" max="${TODAY_S}"></label>
    <label class="f">案源<select name="source">${opt('own', '自己開發', v.source)}${srcs.map(p => opt(p.id, `${p.zone === 'dean' ? '院長' : '助教'}案源：${p.title}`, v.source)).join('')}</select></label></div>
    <fieldset style="border:0;padding:0;margin:0"><legend style="font-size:14px;font-weight:600;margin-bottom:4px">發在哪些平台</legend><div class="row">${CHANNELS.map(c => `<label class="ck"><input type="checkbox" name="ch" value="${c}"${(v.channels || []).includes(c) ? ' checked' : ''}>${c}</label>`).join('')}</div></fieldset>
