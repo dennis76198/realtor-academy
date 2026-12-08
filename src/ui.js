@@ -1,6 +1,9 @@
 /* ========== 畫面框架 ========== */
 const UI = { compose: null, menu: false, drawer: null, open: {} };
 const V = {}, AFTER = {}, ACT = {}, CHG = {}, INP = {}, FORMS = {};
+/* 這台裝置實際跑的版本。畫面問題有一半是「某台還在用舊版」，
+   把版本寫在角落，一眼就能分辨，不用再靠猜。 */
+const BUILD_AT = (document.querySelector('meta[name=build]') || {}).content || '開發中';
 const ICON = {
   home: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
   intern: 'M5 3h11l3 3v15H5zM9 8h6M9 12h6M9 16h3',
@@ -129,7 +132,7 @@ function shell(inner, r) {
   return `<header class="top"><a class="brand" href="#home"><span class="logo" aria-hidden="true"></span><div><b>未來仲介研究所-房仲實戰學院</b><br><span>學員系統</span></div></a>
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
-    <div class="proto">${MODE === 'live'
+    <div class="proto">${`<span class="ver" title="這台裝置跑的版本。跟別人不一樣就是沒更新到，請按 Cmd/Ctrl + Shift + R 重新整理。">版本 ${esc(BUILD_AT)}</span>`}${MODE === 'live'
       ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>全部資料已全院共用：人員、梯次、案件、客戶、排班、貼文、課程教材與檔案、人事檢核、營業員課程。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
       : (ME._uuid
         ? `<span class="t-hot">⚠ 沒有連上雲端</span><br><small>現在顯示的是這台電腦上的舊資料，在這裡做的修改<b>不會同步給其他人</b>。請重新整理或重新登入。</small>`
