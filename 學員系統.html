@@ -1021,8 +1021,14 @@ SYNC.pull = async function () {
        推上去（推送失敗、或剛好還沒輪到），重整一次就不見了。
        所以凡是「上次同步時還不存在」的本機項目，一律留下來等下次推送。
        上次同步就有、現在雲端沒有的，那是別人真的刪掉了，照常移除。 */
+    /* ⚠️ 快照代表「雲端目前有什麼」，不是「畫面上有什麼」。
+       下面會把本機還沒上傳的項目併回畫面，但那些絕對不能算進快照 ——
+       算進去就等於宣告它們已經在雲端，下一次 pull 看到「上次同步有、
+       雲端沒有」就會把它們刪掉。補回來的排班同步一次就消失，正是這樣。 */
+    const cloudOnly = {};
     let kept = 0;
     const keepLocal = (key, cloud) => {
+      cloudOnly[key] = cloud.slice();
       const was = new Set((((this._snap || {})[key]) || []).map(x => x.id));
       const now = new Set(cloud.map(x => x.id));
       const mine = (localWas[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo);
@@ -1099,6 +1105,8 @@ SYNC.pull = async function () {
 
     reindex();
     this._snap = this.snapshot();
+    // 快照裡這三塊換成雲端那份，不要把剛剛留下來的本機項目算成已同步
+    Object.keys(cloudOnly).forEach(k => { this._snap[k] = JSON.parse(JSON.stringify(cloudOnly[k])); });
     this.saveSnap();
     this.on = true;
     this.mark('ok');
