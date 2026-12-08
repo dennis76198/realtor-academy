@@ -204,11 +204,16 @@ SYNC.pull = async function () {
        雲端沒有」就會把它們刪掉。補回來的排班同步一次就消失，正是這樣。 */
     const cloudOnly = {};
     let kept = 0;
+    /* ⚠️ 只保留「自己推得上去」的東西。
+       學員在資料庫只能寫自己的案件與排班，留下別人的不但推不上去，
+       還會讓整批同步被 RLS 擋下來（new row violates row-level security
+       policy for table "listings"）。幹部可以代寫，所以不受此限。 */
+    const canPush = x => !x.uid || amStaffNow() || (!!ME && x.uid === ME.id);
     const keepLocal = (key, cloud) => {
       cloudOnly[key] = cloud.slice();
       const was = new Set((((this._snap || {})[key]) || []).map(x => x.id));
       const now = new Set(cloud.map(x => x.id));
-      const mine = (localWas[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo);
+      const mine = (localWas[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo && canPush(x));
       kept += mine.length;
       return mine.length ? cloud.concat(mine) : cloud;
     };
@@ -314,6 +319,8 @@ SYNC.pull = async function () {
    （示範資料、早期匯入的都可能沒有）。送出 null 會讓整批推送失敗，
    而且錯誤訊息指向資料表，很難想到源頭在這裡。一律補成現在時間。 */
 const ts = v => v || new Date().toISOString();
+/* 目前這個人是不是幹部（院長、秘書、助教）—— 他們可以代別人寫 */
+const amStaffNow = () => !!ME && ['dean', 'secretary', 'ta'].includes(ME.role);
 
 /* ⚠️ 這個名字帶版本號，而且是故意的。
    今天稍早有一版會把「本機還沒上傳的項目」也寫進這份記錄，等於宣告
@@ -389,6 +396,7 @@ SYNC.push = async function () {
     const amAdmin = myRole === 'dean' || myRole === 'secretary';
     const amStaff = amAdmin || myRole === 'ta';
     const myUid = (ME && ME._uuid) || null;
+    const myId  = (ME && ME.id) || null;   // 自己的編號；案件與排班的 uid 就是編號
 
     /* 梯次 */
     if (amAdmin) {
@@ -521,11 +529,13 @@ SYNC.push = async function () {
 
     /* 案件。巢狀的每週數據、客戶、回饋各自拆成子表，用「整案重寫」處理 ——
        一個案件的子資料量很小（最多幾十列），比逐列算差異單純且不易出錯。 */
-    const liGone = prev.listings.filter(a => !now.listings.some(b => b.id === a.id)).map(a => a.id);
+    /* 刪除同樣只能動自己的。學員送出別人的 id，資料庫雖然只會「刪到 0 列」
+       不報錯，但那代表我們在猜 —— 不要送。 */
+    const liGone = prev.listings.filter(a => !now.listings.some(b => b.id === a.id) && (amStaff || a.uid === myId)).map(a => a.id);
     if (liGone.length) { const r = await c.from('listings').delete().in('id', liGone); if (r.error) throw new Error('刪案件：' + r.error.message); }
 
     const liPrev = new Map(prev.listings.map(l => [l.id, JSON.stringify(l)]));
-    const liDirty = now.listings.filter(l => liPrev.get(l.id) !== JSON.stringify(l));
+    const liDirty = now.listings.filter(l => liPrev.get(l.id) !== JSON.stringify(l) && (amStaff || l.uid === myId));
     if (liDirty.length) {
       const rows = liDirty.map(l => ({
         id: l.id, owner_id: N2U.get(l.uid), cohort_id: l.cohort || null, week: l.week,
@@ -566,10 +576,10 @@ SYNC.push = async function () {
     }
 
     /* 排班 */
-    const shGone = prev.shifts.filter(a => !now.shifts.some(b => b.id === a.id)).map(a => a.id);
+    const shGone = prev.shifts.filter(a => !now.shifts.some(b => b.id === a.id) && (amStaff || a.uid === myId)).map(a => a.id);
     if (shGone.length) { const r = await c.from('shifts').delete().in('id', shGone); if (r.error) throw new Error('刪排班：' + r.error.message); }
     const shPrev = new Map(prev.shifts.map(x => [x.id, JSON.stringify(x)]));
-    const shRows = now.shifts.filter(x => shPrev.get(x.id) !== JSON.stringify(x))
+    const shRows = now.shifts.filter(x => shPrev.get(x.id) !== JSON.stringify(x) && (amStaff || x.uid === myId))
       .map(x => ({ id: x.id, user_id: N2U.get(x.uid), date: x.date, start_time: x.start, end_time: x.end }))
       .filter(x => x.user_id);
     if (shRows.length) { const r = await c.from('shifts').upsert(shRows); if (r.error) throw new Error('排班：' + r.error.message); }
