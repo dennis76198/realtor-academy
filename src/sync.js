@@ -38,7 +38,8 @@ function syncTagHTML() {
   const warn = (S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '')
     + (S.noTimeCol ? `<span class="synctag hot" title="courses 這張表還沒有 time_text 欄位，課程的上課時間存不進雲端。請跑 supabase/17_course_time.sql。">⚠ 課程時間沒存到雲端</span>` : '')
     + (S.softWarn ? `<span class="synctag hot" title="${esc(S.softWarn)}">⚠ 有一項清理沒成功</span>` : '')
-    + (S.keptLocal ? `<span class="synctag hot" title="這台裝置上有 ${S.keptLocal} 筆資料雲端還沒有，已經保留下來並重新送出。">⚠ ${S.keptLocal} 筆待上傳</span>` : '');
+    + (S.keptLocal ? `<span class="synctag hot" title="這台裝置上有 ${S.keptLocal} 筆資料雲端還沒有，已經保留下來並重新送出。">⚠ ${S.keptLocal} 筆待上傳</span>` : '')
+    + (S.noAccountRows ? `<a href="#admin" class="synctag hot" title="有 ${S.noAccountRows} 筆案件或排班，它們的主人還沒有雲端登入帳號，所以上不了雲端（只存在這台裝置）。到後台「人員與角色」替那些人建立帳號就會自動補上去。">⚠ ${S.noAccountRows} 筆上不了雲端</a>` : '');
   // ⚠️ 警告必須包在 id="syncTag" 裡面。放在外面的話，mark() 用 outerHTML 置換時
   //    只會換掉那個 span，先前插入的警告會變成兄弟節點留著，一次疊一個。
   return `<span id="syncTag">${`<span class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>`}${warn}</span>`;
@@ -322,11 +323,22 @@ SYNC.backup = function (why) {
 };
 
 SYNC.snapshot = function () {
-  /* 再保險一次：示範資料絕對不送上雲端。 */
+  /* 示範資料絕對不送上雲端。 */
   const real = a => (a || []).filter(x => !x._demo);
+  /* ⚠️ 主人還沒有雲端帳號的案件與排班，推送時會被默默跳過
+     （資料庫要的是帳號的 uuid，本機只有編號）。
+     如果把它們算進快照，推送完就等於宣告「已經同步」，下一次從雲端
+     拉資料時就會判定成「別人刪掉了」而真的刪掉 —— 按了補回來、
+     同步一次就又不見，就是這樣來的。
+     算不進快照，它們就永遠是「還沒上傳」，pull 會留著它們。 */
+  const hasAcc = uid => !!((IX.u.get(uid) || {})._uuid);
+  const owned = a => real(a).filter(x => !x.uid || hasAcc(x.uid));
+  const orphanN = real(DB.listings).filter(x => x.uid && !hasAcc(x.uid)).length
+    + real(DB.shifts).filter(x => x.uid && !hasAcc(x.uid)).length;
+  SYNC.noAccountRows = orphanN;
   return JSON.parse(JSON.stringify({
     cohorts: DB.cohorts, users: real(DB.users), groupPlan: DB.groupPlan, lic: DB.lic, settings: DB.settings, intern: DB.intern,
-    listings: real(DB.listings), shifts: real(DB.shifts), posts: real(DB.posts),
+    listings: owned(DB.listings), shifts: owned(DB.shifts), posts: real(DB.posts),
     courses: real(DB.courses), library: real(DB.library), attend: DB.attend, reviewed: DB.reviewed
   }));
 };
