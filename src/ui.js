@@ -490,7 +490,13 @@ let fqT = 0;
 INP.fq = el => { UI.fq = el.value; clearTimeout(fqT); fqT = setTimeout(rerender, 250); };
 function postMeta(p) {
   const ed = can(ME, 'editPost', p);
-  return `<div class="pmeta">${seal(sealCh(IX.u.get(p.by)), 'sm')}<span>${esc(uName(p.by))}</span><span>${fmtAt(p.at)}${p.edited ? '・已編輯' : ''}</span>${p.cohort !== 'all' ? `<span class="tag">${esc(coName(p.cohort))}</span>` : ''}${ed ? `<button class="lk" data-act="editPost" data-id="${p.id}">編輯</button><button class="lk" data-act="pinPost" data-id="${p.id}">${p.pinned ? '取消置頂' : '置頂'}</button>${can(ME, 'admin') ? `<button class="lk" data-act="delPost" data-id="${p.id}">刪除</button>` : ''}` : ''}</div>`;
+  /* 作者對不出來時不要顯示「？（已移除）」—— 這些貼文本來就只有該專區的
+     人發得了，退而用專區的身分表示，至少是正確的資訊。
+     （作者會遺失是因為舊版推送時對照表還沒建立，已在 fd44133 修掉。） */
+  const au = IX.u.get(p.by);
+  const auCh = au ? sealCh(au) : (ROLES[p.zone] || {}).s || '？';
+  const auName = au ? au.name : ((ROLES[p.zone] || {}).n || '已移除');
+  return `<div class="pmeta">${seal(auCh, 'sm')}<span>${esc(auName)}</span><span>${fmtAt(p.at)}${p.edited ? '・已編輯' : ''}</span>${p.cohort !== 'all' ? `<span class="tag">${esc(coName(p.cohort))}</span>` : ''}${ed ? `<button class="lk" data-act="editPost" data-id="${p.id}">編輯</button><button class="lk" data-act="pinPost" data-id="${p.id}">${p.pinned ? '取消置頂' : '置頂'}</button>${can(ME, 'admin') ? `<button class="lk" data-act="delPost" data-id="${p.id}">刪除</button>` : ''}` : ''}</div>`;
 }
 function postHTML(p) { return `<article class="post"><h4>${p.pinned ? '<span class="tag red">置頂</span>' : ''}${esc(p.title)}</h4>${p.body ? `<div class="body">${esc(p.body)}</div>` : ''}${postMeta(p)}</article>`; }
 function srcHTML(p) {
