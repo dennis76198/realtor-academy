@@ -208,12 +208,16 @@ SYNC.pull = async function () {
        學員在資料庫只能寫自己的案件與排班，留下別人的不但推不上去，
        還會讓整批同步被 RLS 擋下來（new row violates row-level security
        policy for table "listings"）。幹部可以代寫，所以不受此限。 */
-    const canPush = x => !x.uid || amStaffNow() || (!!ME && x.uid === ME.id);
+    const canPush = (key, x) => {
+      if (!x.uid) return true;
+      if (key === 'listings' ? amStaffNow() : amAdminNow()) return true;
+      return !!ME && x.uid === ME.id;
+    };
     const keepLocal = (key, cloud) => {
       cloudOnly[key] = cloud.slice();
       const was = new Set((((this._snap || {})[key]) || []).map(x => x.id));
       const now = new Set(cloud.map(x => x.id));
-      const mine = (localWas[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo && canPush(x));
+      const mine = (localWas[key] || []).filter(x => x && x.id && !now.has(x.id) && !was.has(x.id) && !x._demo && canPush(key, x));
       kept += mine.length;
       return mine.length ? cloud.concat(mine) : cloud;
     };
@@ -319,8 +323,13 @@ SYNC.pull = async function () {
    （示範資料、早期匯入的都可能沒有）。送出 null 會讓整批推送失敗，
    而且錯誤訊息指向資料表，很難想到源頭在這裡。一律補成現在時間。 */
 const ts = v => v || new Date().toISOString();
-/* 目前這個人是不是幹部（院長、秘書、助教）—— 他們可以代別人寫 */
-const amStaffNow = () => !!ME && ['dean', 'secretary', 'ta'].includes(ME.role);
+/* 誰可以代別人寫。注意三張表的門檻不一樣（見 02_rls / 06_phase3b）：
+     案件 listings  → is_staff()：院長、秘書、助教
+     排班 shifts    → is_admin()：只有院長與秘書
+     貼文 posts     → is_admin()：只有院長與秘書
+   門檻抓錯就等於送出注定被退回的列，整次同步一起失敗。 */
+const amAdminNow = () => !!ME && (ME.role === 'dean' || ME.role === 'secretary');
+const amStaffNow = () => amAdminNow() || (!!ME && ME.role === 'ta');
 
 /* ⚠️ 這個名字帶版本號，而且是故意的。
    今天稍早有一版會把「本機還沒上傳的項目」也寫進這份記錄，等於宣告
@@ -499,8 +508,11 @@ SYNC.push = async function () {
     for (const s of now.lic) {
       const before = (prev.lic.find(x => x.id === s.id)?.signups) || [];
       const nowS = s.signups || [];
-      const added = nowS.filter(n => !before.includes(n)).map(n => N2U.get(n)).filter(Boolean);
-      const removed = before.filter(n => !nowS.includes(n)).map(n => N2U.get(n)).filter(Boolean);
+      /* 報名也只能動自己那一列（lic_signups_own）。學員端拿到的名單是
+         全院的，一有落差就會變成去幫別人報名，整次同步被退回。 */
+      const mineOnly = n => amAdmin || n === myId;
+      const added = nowS.filter(n => !before.includes(n) && mineOnly(n)).map(n => N2U.get(n)).filter(Boolean);
+      const removed = before.filter(n => !nowS.includes(n) && mineOnly(n)).map(n => N2U.get(n)).filter(Boolean);
       if (added.length) { const r = await c.from('lic_signups').upsert(added.map(u => ({ session_id: s.id, user_id: u }))); if (r.error) throw new Error('報名：' + r.error.message); }
       if (removed.length) { const r = await c.from('lic_signups').delete().eq('session_id', s.id).in('user_id', removed); if (r.error) throw new Error('取消報名：' + r.error.message); }
 
@@ -576,26 +588,29 @@ SYNC.push = async function () {
     }
 
     /* 排班 */
-    const shGone = prev.shifts.filter(a => !now.shifts.some(b => b.id === a.id) && (amStaff || a.uid === myId)).map(a => a.id);
+    const shGone = prev.shifts.filter(a => !now.shifts.some(b => b.id === a.id) && (amAdmin || a.uid === myId)).map(a => a.id);
     if (shGone.length) { const r = await c.from('shifts').delete().in('id', shGone); if (r.error) throw new Error('刪排班：' + r.error.message); }
     const shPrev = new Map(prev.shifts.map(x => [x.id, JSON.stringify(x)]));
-    const shRows = now.shifts.filter(x => shPrev.get(x.id) !== JSON.stringify(x) && (amStaff || x.uid === myId))
+    const shRows = now.shifts.filter(x => shPrev.get(x.id) !== JSON.stringify(x) && (amAdmin || x.uid === myId))
       .map(x => ({ id: x.id, user_id: N2U.get(x.uid), date: x.date, start_time: x.start, end_time: x.end }))
       .filter(x => x.user_id);
     if (shRows.length) { const r = await c.from('shifts').upsert(shRows); if (r.error) throw new Error('排班：' + r.error.message); }
 
     /* 專區貼文。replies / interest 同樣整則重寫。 */
-    const poGone = prev.posts.filter(a => !now.posts.some(b => b.id === a.id)).map(a => a.id);
+    const poGone = prev.posts.filter(a => !now.posts.some(b => b.id === a.id) && (amAdmin || a.by === myId)).map(a => a.id);
     if (poGone.length) { const r = await c.from('posts').delete().in('id', poGone); if (r.error) throw new Error('刪貼文：' + r.error.message); }
     const poPrev = new Map(prev.posts.map(x => [x.id, JSON.stringify(x)]));
     const poDirty = now.posts.filter(x => poPrev.get(x.id) !== JSON.stringify(x));
+    /* ⚠️ 貼文那一列只有作者與院長／秘書寫得動。別人的貼文留在 poDirty
+       是因為底下的留言要處理，但「貼文本體」不能跟著送。 */
+    const poMine = poDirty.filter(x => amAdmin || x.by === myId);
     if (poDirty.length) {
       const KNOWN = ['id', 'zone', 'kind', 'by', 'at', 'title', 'body', 'cohort', 'pinned', 'replies', 'interest'];
-      const rows = poDirty.map(x => {
+      const rows = poMine.map(x => {
         const extra = {}; Object.keys(x).forEach(k => { if (!KNOWN.includes(k)) extra[k] = x[k]; });
         return { id: x.id, zone: x.zone, kind: x.kind || 'note', author_id: N2U.get(x.by) || null, title: x.title || null, body: x.body || null, cohort_id: x.cohort || 'all', pinned: !!x.pinned, payload: extra, created_at: ts(x.at) };
       });
-      const r0 = await c.from('posts').upsert(rows); if (r0.error) throw new Error('貼文：' + r0.error.message);
+      if (rows.length) { const r0 = await c.from('posts').upsert(rows); if (r0.error) throw new Error('貼文：' + r0.error.message); }
       for (const x of poDirty) {
         if (amAdmin) {
           // 管理者可以整則重寫，最單純
@@ -747,7 +762,9 @@ SYNC.push = async function () {
 
       /* 動態與鼓勵：只會新增或整則刪掉，不會改內容 */
       const hadF = new Set((A.feed || []).map(x => x.id));
-      const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: ts(x.at) }));
+      /* 動態那一列只有本人（或幹部代發）寫得動 —— 規則是
+         with check (who = auth.uid() or is_staff())。 */
+      const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who) && (amStaff || x.who === ME.id)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: ts(x.at) }));
       if (newF.length) { const r = await c.from('intern_feed').upsert(newF); if (r.error) throw new Error('實習動態：' + r.error.message); }
       const hadC = new Set((A.cheers || []).map(x => x.id));
       const newC = (B.cheers || []).filter(x => !hadC.has(x.id) && x.from === ME.id && U(x.to)).map(x => ({ id: x.id, to_id: U(x.to), from_id: U(x.from), sticker: x.sticker, body: x.body || null, created_at: ts(x.at) }));
