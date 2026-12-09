@@ -328,7 +328,11 @@ function migrate(d) {
   if (!d.groupPlan) d.groupPlan = {};
   if (!d.lic) d.lic = [];
   if (!d.intern) d.intern = { members: {}, progress: {}, checks: {}, logs: {}, feed: [], cheers: [], likes: {} };
-  if (d.settings && d.settings.shift && !d.settings.shift.closed) d.settings.shift.closed = [];
+  if (!d.settings) d.settings = {};
+  /* 補回缺的排班設定。少任何一個欄位都會讓首頁畫不出來。 */
+  d.settings.shift = { ...DEFAULT_SHIFT(), ...(d.settings.shift || {}) };
+  if (!d.settings.shift.closed) d.settings.shift.closed = [];
+  if (!(d.settings.shift.blocks || []).length) d.settings.shift.blocks = DEFAULT_SHIFT().blocks;
   return d;
 }
 
@@ -346,7 +350,21 @@ function reindex() {
   IX = { u: new Map(DB.users.map(u => [u.id, u])), c: new Map(DB.cohorts.map(c => [c.id, c])), p: new Map(DB.posts.map(p => [p.id, p])), l: new Map(DB.listings.map(l => [l.id, l])), byUser: new Map() };
   for (const l of DB.listings) { if (!IX.byUser.has(l.uid)) IX.byUser.set(l.uid, []); IX.byUser.get(l.uid).push(l); }
 }
-const EMPTY_DB = () => ({ v: 1, cohorts: [], users: [], listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: {}, library: [], groupPlan: {} });
+/* ⚠️ settings.shift 一定要有值。首頁、排班、總表都直接讀 DB.settings.shift.month，
+   少了它整個 render 會丟 TypeError —— 畫面換不掉，看起來就是「登入按了沒反應」。
+   以前是示範資料順便建起來的，停掉示範資料之後就沒人建了，於是任何一台
+   全新的裝置（或清過資料的手機）登入就當掉。真正的值等 pull 從雲端蓋過來。 */
+/* 用 function 宣告而不是 const：它會被提升到整包程式的最前面。
+   migrate() 寫在它上面，用 const 的話順序一變就是 TDZ 錯誤。 */
+function DEFAULT_SHIFT() {
+  return {
+    month: monthKey(new Date(TODAY.getFullYear(), TODAY.getMonth() + 1, 1)),
+    deadline: ymd(new Date(TODAY.getFullYear(), TODAY.getMonth() + 1, 0)),
+    blocks: [['09:00', '12:00'], ['12:00', '15:00'], ['15:00', '18:00'], ['18:00', '21:00']],
+    from: '09:00', to: '21:00', closed: []
+  };
+}
+const EMPTY_DB = () => ({ v: 1, cohorts: [], users: [], listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: { shift: DEFAULT_SHIFT() }, library: [], groupPlan: {} });
 /* 全新的瀏覽器一律從空的開始，不再先灌一份示範資料。
    以前會灌，是為了讓公開網址能直接試玩；但示範登入早就停用了，沒有人
    看得到那份資料，它唯一的作用反而是在第一次登入時被推上雲端，變成

@@ -261,7 +261,9 @@ SYNC.pull = async function () {
     /* 設定（排班月份、截止日、時段、不開放時段）。雲端還沒有就維持本機那份，
        第一次由院長或秘書按儲存時推上去。 */
     const sRow = (se.data || []).find(x => x.key === 'shift');
-    if (sRow && sRow.value) DB.settings.shift = { ...DB.settings.shift, ...sRow.value };
+    /* 雲端還沒有這筆設定時也要留住預設值，不能變成 undefined —— 首頁讀它。 */
+    if (!DB.settings) DB.settings = {};
+    DB.settings.shift = { ...DEFAULT_SHIFT(), ...(DB.settings.shift || {}), ...((sRow && sRow.value) || {}) };
     if (!DB.settings.shift.closed) DB.settings.shift.closed = [];
 
     DB.posts = keepLocal('posts', DB.posts);
