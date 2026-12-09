@@ -279,7 +279,7 @@ V.login = () => `<div class="login">
    <form data-form="login" class="grid" style="display:grid;gap:12px">
     <label class="f">學員編號<input id="lgId" name="id" autocomplete="username" placeholder="例如 5-002" required></label>
     <label class="f">密碼<input id="lgPw" name="pw" type="password" autocomplete="current-password" required></label>
-    <div id="lgErr" class="t-hot" role="alert">${SB.failed ? '⚠ 連不上雲端服務（可能是網路或公司防火牆擋住）。請檢查網路後重新整理，這個狀態下無法登入。' : ''}</div>
+    <div id="lgErr" class="lgerr" role="alert" aria-live="assertive">${SB.failed ? '⚠ 連不上雲端服務（可能是網路或公司防火牆擋住）。請檢查網路後重新整理，這個狀態下無法登入。' : ''}</div>
     <button class="btn pri" type="submit">登入</button>
    </form>
    ${demoAccounts().length ? `<div><p class="mute" style="font-size:14px;margin-bottom:8px">原型示範帳號（密碼都是 1234），點一下直接進入：</p>
