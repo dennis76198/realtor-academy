@@ -67,7 +67,7 @@ ACT.cliTemp = el => { const [, c] = findC(el); c.temp = el.dataset.t; save(); re
 ACT.addClient = el => { const l = IX.l.get(el.dataset.id); const c = { id: uid('c'), name: '', temp: 'warm', status: 'consider', note: '', week: UI.caseWeek || CUR_WEEK }; l.clients.push(c); save(); render(); $('#cn-' + c.id)?.focus(); };
 ACT.delClient = async el => { const [l, c] = findC(el); if (await askConfirm(`刪除客戶「${esc(c.name || '未命名')}」？`, '刪除')) { l.clients = l.clients.filter(x => x !== c); save(); render(); } };
 ACT.closeCase = el => { const l = IX.l.get(el.dataset.id); l.closed = l.closed ? null : (UI.caseWeek || CUR_WEEK); save(); render(); toast(l.closed ? '已下架，下週起不再列入追蹤' : '已重新上架'); };
-ACT.delCase = async el => { const l = IX.l.get(el.dataset.id); if (await askConfirm(`刪除「${esc(l.title)}」以及它的所有數據與回饋？刪除後無法復原。`, '刪除')) { DB.listings = DB.listings.filter(x => x !== l); save(); render(); toast('已刪除'); } };
+ACT.delCase = async el => { const l = IX.l.get(el.dataset.id); if (await askConfirm(`刪除「${esc(l.title)}」以及它的所有數據與回饋？刪除後無法復原。`, '刪除')) { SYNC.drop('listings', l.id); DB.listings = DB.listings.filter(x => x !== l); save(); render(); toast('已刪除'); } };
 ACT.undeal = el => { const l = IX.l.get(el.dataset.id); const c = l.clients.find(x => x.id === l.deal.client); if (c) c.status = 'offer'; l.deal = null; save(); render(); };
 ACT.deal = el => dealModal(IX.l.get(el.dataset.id));
 function dealModal(l, cid) {

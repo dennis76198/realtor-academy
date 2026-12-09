@@ -249,7 +249,10 @@ FORMS.rpwSel = async f => {
 ACT.rpwCopy = () => copyText('編號\t姓名\t新密碼\n' + (UI.rpwDone || []).map(r => r.join('\t')).join('\n'));
 ACT.rpwCsv = () => saveText(`初始密碼_${TODAY_S}.csv`, toCSV([['編號', '姓名', '新密碼'], ...(UI.rpwDone || [])]));
 
-ACT.delUser = async el => { const u = U(el); const n = (IX.byUser.get(u.id) || []).length; if (await askConfirm(`移除 ${esc(u.name)}（${esc(u.id)}）？${n ? `他的 ${n} 件案件與排班也會一起刪除，` : ''}這個動作無法復原。`, '移除')) { if (u._uuid) SYNC.toDelete.add(u._uuid); if (u.isLeader) dropLeader(u); DB.users = DB.users.filter(x => x !== u); DB.listings = DB.listings.filter(l => l.uid !== u.id); DB.shifts = DB.shifts.filter(s => s.uid !== u.id); save(); render(); toast('已移除'); } };
+ACT.delUser = async el => { const u = U(el); const n = (IX.byUser.get(u.id) || []).length; if (await askConfirm(`移除 ${esc(u.name)}（${esc(u.id)}）？${n ? `他的 ${n} 件案件與排班也會一起刪除，` : ''}這個動作無法復原。`, '移除')) { if (u._uuid) SYNC.toDelete.add(u._uuid); if (u.isLeader) dropLeader(u); DB.users = DB.users.filter(x => x !== u);
+    SYNC.drop('listings', DB.listings.filter(l => l.uid === u.id).map(l => l.id));
+    SYNC.drop('shifts', DB.shifts.filter(s => s.uid === u.id).map(s => s.id));
+    DB.listings = DB.listings.filter(l => l.uid !== u.id); DB.shifts = DB.shifts.filter(s => s.uid !== u.id); save(); render(); toast('已移除'); } };
 function nextId(role, co) {
   if (role === 'student') { const n = co.replace('c', ''); const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(n + '-')).map(u => Number(u.id.split('-')[1]) || 0)); return `${n}-${String(max + 1).padStart(3, '0')}`; }
   const p = { dean: 'A', secretary: 'S', ta: 'T', guardian: 'G', legal: 'L' }[role]; const max = Math.max(0, ...DB.users.filter(u => u.id.startsWith(p) && /^\D\d+$/.test(u.id)).map(u => Number(u.id.slice(1)))); return p + String(max + 1).padStart(3, '0');
@@ -373,6 +376,8 @@ ACT.delCo = async el => {
   // 要明確登記雲端也刪 —— 少了這行，本機是乾淨了，下次 pull 整梯又長回來
   st.filter(u => u._uuid).forEach(u => SYNC.toDelete.add(u._uuid));
   DB.users = DB.users.filter(u => !ids.has(u.id));
+  SYNC.drop('listings', DB.listings.filter(l => ids.has(l.uid)).map(l => l.id));
+  SYNC.drop('shifts', DB.shifts.filter(s => ids.has(s.uid)).map(s => s.id));
   DB.listings = DB.listings.filter(l => !ids.has(l.uid));
   DB.shifts = DB.shifts.filter(s => !ids.has(s.uid));
   DB.courses = DB.courses.filter(k => k.cohort !== c.id);
@@ -489,6 +494,8 @@ ACT.delSel = async () => {
   DB.users.filter(u => set.has(u.id) && u._uuid).forEach(u => SYNC.toDelete.add(u._uuid));
   DB.users.filter(u => set.has(u.id) && u.isLeader).forEach(dropLeader);
   DB.users = DB.users.filter(u => !set.has(u.id));
+  SYNC.drop('listings', DB.listings.filter(l => set.has(l.uid)).map(l => l.id));
+  SYNC.drop('shifts', DB.shifts.filter(x => set.has(x.uid)).map(x => x.id));
   DB.listings = DB.listings.filter(l => !set.has(l.uid));
   DB.shifts = DB.shifts.filter(x => !set.has(x.uid));
   UI.selU = new Set();
@@ -632,6 +639,7 @@ ACT.dropOrphan = async () => {
   if (!n) return toast('沒有這樣的內容');
   if (!(await askConfirm(`刪除這 <b>${n}</b> 筆沒有主人的內容？<br>${o.posts.length} 則貼文（含案源）、${o.listings.length} 件案件、${o.shifts.length} 筆排班。<br>它們的作者已經不在名單上，畫面上顯示「（已移除）」。<br>這個動作無法復原。`, '刪除'))) return;
   const pid = new Set(o.posts.map(x => x.id)), lid = new Set(o.listings.map(x => x.id)), sid = new Set(o.shifts.map(x => x.id));
+  SYNC.drop('posts', [...pid]); SYNC.drop('listings', [...lid]); SYNC.drop('shifts', [...sid]);
   DB.posts = DB.posts.filter(x => !pid.has(x.id));
   DB.listings = DB.listings.filter(x => !lid.has(x.id));
   DB.shifts = DB.shifts.filter(x => !sid.has(x.id));

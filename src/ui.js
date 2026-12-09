@@ -332,6 +332,7 @@ async function loginLive(p) {
   if (dropped) { save(); toast(`已清掉這台電腦上的 ${dropped} 筆示範資料`); }
 
   SYNC.loadSnap();
+  SYNC.loadGone();   // 上次按過刪除、還沒送出去的那幾筆
   /* 無條件先留一份。第一次用新版的裝置還沒有上次同步的記錄，判斷不出
      哪些沒推成功 —— 那種情況下這份備份是唯一的退路。 */
   SYNC.backup(SYNC._snap ? '登入前' : '登入前（這台還沒有同步記錄）');
@@ -570,7 +571,7 @@ ACT.compose = el => { UI.compose = { z: el.dataset.z, k: el.dataset.k }; render(
 ACT.cancelCompose = () => { UI.compose = null; render(); };
 ACT.editPost = el => { const p = IX.p.get(el.dataset.id); UI.compose = { z: p.zone, k: p.kind, id: p.id }; render(); $('#cpT')?.focus(); };
 ACT.pinPost = el => { const p = IX.p.get(el.dataset.id); p.pinned = !p.pinned; save(); render(); };
-ACT.delPost = async el => { if (await askConfirm('刪除後這則貼文就不會出現在專區，確定刪除？', '刪除')) { DB.posts = DB.posts.filter(p => p.id !== el.dataset.id); save(); render(); toast('已刪除'); } };
+ACT.delPost = async el => { if (await askConfirm('刪除後這則貼文就不會出現在專區，確定刪除？', '刪除')) { SYNC.drop('posts', el.dataset.id); DB.posts = DB.posts.filter(p => p.id !== el.dataset.id); save(); render(); toast('已刪除'); } };
 ACT.toggleRep = el => { UI.open['rep' + el.dataset.id] = !UI.open['rep' + el.dataset.id]; render(); $('#rp-' + el.dataset.id)?.focus(); };
 ACT.interest = el => { const p = IX.p.get(el.dataset.id); const i = p.interest.indexOf(ME.id); if (i >= 0) p.interest.splice(i, 1); else p.interest.push(ME.id); save(); render(); toast(i >= 0 ? '已取消' : '已通知院長與助教你想接這個案'); };
 FORMS.post = f => {

@@ -15,6 +15,13 @@ const SYNC = {
   on: false,          // 這次登入有沒有成功 pull 過
   pending: 0,         // 本機有、雲端還沒有帳號的人數
   toDelete: new Set(), // 使用者明確移除、要一併從雲端刪掉的 profiles id
+  /* ⚠️ 案件、排班、貼文要刪掉雲端那一列，只認「使用者真的按了刪除」。
+     以前是拿快照比對：本機沒有、快照有，就去雲端刪。那條路會吃掉真資料 ——
+     本機資料只要暫時不完整（存檔失敗、重整到一半、換裝置、清過快取），
+     下一次同步就把雲端還在的東西刪光。profiles 早就改掉了（見 toDelete
+     旁邊那段註解），這三張表一直沒跟上。
+     寧可留下沒人要的舊資料，也不要自動刪。 */
+  gone: { listings: new Set(), shifts: new Set(), posts: new Set() },
   state: 'idle',      // 'idle' | 'pulling' | 'pushing' | 'ok' | 'error'
   msg: '',
   at: 0,              // 上次同步成功的時間
@@ -358,6 +365,27 @@ const SNAPK = 'shizhan-sync-snap-v2';   // 上次同步成功時的樣子
 const BAKK = 'shizhan-unsynced-bak';    // 被雲端蓋掉之前的最後一份本機資料
 
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
+const GONEK = 'shizhan-sync-gone-v1';
+/* 使用者按下刪除時呼叫。存起來，這樣按完馬上重整也不會忘記要刪雲端那一列。 */
+SYNC.drop = function (kind, ids) {
+  const set = this.gone[kind]; if (!set) return;
+  (Array.isArray(ids) ? ids : [ids]).forEach(id => { if (id) set.add(id); });
+  this.saveGone();
+};
+SYNC.saveGone = function () {
+  try {
+    localStorage.setItem(GONEK, JSON.stringify({
+      listings: [...this.gone.listings], shifts: [...this.gone.shifts], posts: [...this.gone.posts]
+    }));
+  } catch (e) { /* 存不下就算了 */ }
+};
+SYNC.loadGone = function () {
+  try {
+    const o = JSON.parse(localStorage.getItem(GONEK) || '{}');
+    ['listings', 'shifts', 'posts'].forEach(k => (o[k] || []).forEach(id => this.gone[k].add(id)));
+  } catch (e) { /* 壞了就當成沒有 */ }
+};
+
 SYNC.saveSnap = function () {
   try { localStorage.setItem(SNAPK, JSON.stringify(this._snap)); } catch (e) { /* 空間不足就算了，頂多少一層保護 */ }
 };
@@ -559,10 +587,15 @@ SYNC.push = async function () {
 
     /* 案件。巢狀的每週數據、客戶、回饋各自拆成子表，用「整案重寫」處理 ——
        一個案件的子資料量很小（最多幾十列），比逐列算差異單純且不易出錯。 */
-    /* 刪除同樣只能動自己的。學員送出別人的 id，資料庫雖然只會「刪到 0 列」
+    /* 只刪「使用者按過刪除」的那幾筆，不再拿快照比對推斷（見檔案開頭 gone 的註解）。
+       刪除同樣只能動自己的：學員送出別人的 id，資料庫雖然只會「刪到 0 列」
        不報錯，但那代表我們在猜 —— 不要送。 */
-    const liGone = prev.listings.filter(a => !now.listings.some(b => b.id === a.id) && (amStaff || a.uid === myId)).map(a => a.id);
-    if (liGone.length) { const r = await c.from('listings').delete().in('id', liGone); if (r.error) throw new Error('刪案件：' + r.error.message); }
+    const liGone = [...SYNC.gone.listings].filter(id => { const w = prev.listings.find(x => x.id === id); return amStaff || !w || w.uid === myId; });
+    if (liGone.length) {
+      const r = await c.from('listings').delete().in('id', liGone);
+      if (r.error) throw new Error('刪案件：' + r.error.message);
+      liGone.forEach(id => SYNC.gone.listings.delete(id)); SYNC.saveGone();
+    }
 
     const liPrev = new Map(prev.listings.map(l => [l.id, JSON.stringify(l)]));
     const liDirty = now.listings.filter(l => liPrev.get(l.id) !== JSON.stringify(l) && (amStaff || l.uid === myId));
@@ -606,8 +639,12 @@ SYNC.push = async function () {
     }
 
     /* 排班 */
-    const shGone = prev.shifts.filter(a => !now.shifts.some(b => b.id === a.id) && (amAdmin || a.uid === myId)).map(a => a.id);
-    if (shGone.length) { const r = await c.from('shifts').delete().in('id', shGone); if (r.error) throw new Error('刪排班：' + r.error.message); }
+    const shGone = [...SYNC.gone.shifts].filter(id => { const w = prev.shifts.find(x => x.id === id); return amAdmin || !w || w.uid === myId; });
+    if (shGone.length) {
+      const r = await c.from('shifts').delete().in('id', shGone);
+      if (r.error) throw new Error('刪排班：' + r.error.message);
+      shGone.forEach(id => SYNC.gone.shifts.delete(id)); SYNC.saveGone();
+    }
     const shPrev = new Map(prev.shifts.map(x => [x.id, JSON.stringify(x)]));
     const shRows = now.shifts.filter(x => shPrev.get(x.id) !== JSON.stringify(x) && (amAdmin || x.uid === myId))
       .map(x => ({ id: x.id, user_id: N2U.get(x.uid), date: x.date, start_time: x.start, end_time: x.end }))
@@ -615,8 +652,12 @@ SYNC.push = async function () {
     if (shRows.length) { const r = await c.from('shifts').upsert(shRows); if (r.error) throw new Error('排班：' + r.error.message); }
 
     /* 專區貼文。replies / interest 同樣整則重寫。 */
-    const poGone = prev.posts.filter(a => !now.posts.some(b => b.id === a.id) && (amAdmin || a.by === myId)).map(a => a.id);
-    if (poGone.length) { const r = await c.from('posts').delete().in('id', poGone); if (r.error) throw new Error('刪貼文：' + r.error.message); }
+    const poGone = [...SYNC.gone.posts].filter(id => { const w = prev.posts.find(x => x.id === id); return amAdmin || !w || w.by === myId; });
+    if (poGone.length) {
+      const r = await c.from('posts').delete().in('id', poGone);
+      if (r.error) throw new Error('刪貼文：' + r.error.message);
+      poGone.forEach(id => SYNC.gone.posts.delete(id)); SYNC.saveGone();
+    }
     const poPrev = new Map(prev.posts.map(x => [x.id, JSON.stringify(x)]));
     const poDirty = now.posts.filter(x => poPrev.get(x.id) !== JSON.stringify(x));
     /* ⚠️ 貼文那一列只有作者與院長／秘書寫得動。別人的貼文留在 poDirty

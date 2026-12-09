@@ -61,6 +61,7 @@ ACT.delShift = async el => {
   if (!canTouchShift(s.uid, s.date)) return toast('登記已截止，需要異動請找秘書');
   const mine = s.uid === ME.id;
   if (!(await askConfirm(`刪除${mine ? '' : ` ${esc(uName(s.uid))} 的`} ${mdw(s.date)} ${s.start}–${s.end} 這段班？`, '刪除'))) return;
+  SYNC.drop('shifts', s.id);
   DB.shifts = DB.shifts.filter(x => x !== s); save(); render(); toast('已刪除這段班');
 };
 FORMS.shiftEdit = f => {
