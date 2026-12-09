@@ -63,8 +63,14 @@ SYNC.pull = async function () {
   const c = SB.client(); if (!c) return false;
   // 防重入：visibilitychange 與 focus 可能同時觸發，兩個 pull 交錯執行時
   // 會各自把「未上雲的人」再接一次，人數就會翻倍再翻倍（實際發生過 32→384）。
-  if (this._pulling) return false;
-  this._pulling = true;
+  /* ⚠️ 已經有一個 pull 在跑的時候，以前是直接回傳 false。呼叫的人會
+     以為「拉失敗」而跳過重畫畫面 —— 資料其實已經換成雲端那份了，
+     畫面卻停在拉之前的樣子，看起來就像「東西不見了」，重整一次又回來。
+     改成把正在跑的那個等回來，答案跟自己跑完全一樣。 */
+  if (this._pulling) return this._pulling;
+  let done; this._pulling = new Promise(r => { done = r; });
+  let settled = false;
+  const finish = ok => { if (!settled) { settled = true; this._pulling = null; done(ok); } return ok; };
   this.mark('pulling');
   try {
     const [co, gr, pf, ls, su, lf, li, st, cl, fb, sh, po, pr, pi, ks, ka, at, rv, se,
@@ -296,11 +302,19 @@ SYNC.pull = async function () {
     this.saveSnap();
     this.on = true;
     this.mark('ok');
-    return true;
+    /* ⚠️ 拉完一定要重畫。以前只有登入流程那一條路會畫，其他路徑
+       （定時重拉、重新登入後重試）換了資料卻不換畫面。 */
+    try {
+      const me = ME && ME.id; if (me) { const u = IX.u.get(me); if (u) ME = u; }
+      render();
+    } catch (e2) { /* 畫面畫不出來不該讓這次同步算失敗 */ }
+    return finish(true);
   } catch (e) {
     this.on = false;
     if (e.code === '42501' && !this._reauth) {
-      this._pulling = false; this._reauth = true;
+      /* 換新的登入憑證再試一次。要先把「正在拉」的鎖放掉，
+         不然下面那個 pull 會被自己的防重入擋住。 */
+      finish(false); this._reauth = true;
       try {
         const { data, error } = await c.auth.refreshSession();
         if (!error && data && data.session) { const ok = await this.pull(); this._reauth = false; return ok; }
@@ -313,9 +327,11 @@ SYNC.pull = async function () {
       return false;
     }
     this.mark('error', e.message || String(e));
-    return false;
+    return finish(false);
   } finally {
-    this._pulling = false;
+    /* ⚠️ 不管從哪條路離開，等在這個 pull 上的人都要收到答案，
+       否則他們會永遠卡住。finish 重複呼叫是安全的。 */
+    finish(false);
   }
 };
 
