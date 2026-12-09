@@ -9,6 +9,7 @@ const ICON = {
   intern: 'M5 3h11l3 3v15H5zM9 8h6M9 12h6M9 16h3',
   cases: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
   review: 'M4 5h16v11H9l-5 4zM8.5 10.5l2.2 2.2 4.8-4.8',
+  lic: 'M4 4h16v12H4zM8 8h8M8 12h5M9 20l3-3 3 3',
   reports: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
   bulletin: 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M7 9h7M7 13h7M7 16h4',
   shifts: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5M12 13v5M9.5 15.5h5',
@@ -27,7 +28,9 @@ const ICON = {
   link: 'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1',
   up: 'M12 16V5M7 10l5-5 5 5M5 20h14'
 };
-const ico = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+/* 查不到就畫空的。少一個圖示不該在主控台洗出一排 SVG 錯誤，
+   那會把真正的錯誤蓋掉 —— 這次就是這樣差點看漏。 */
+const ico = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k] ? `<path d="${ICON[k]}"/>` : ''}</svg>`;
 const seal = (ch, cls = '') => `<span class="seal ${cls}" aria-hidden="true">${esc(ch)}</span>`;
 const roleName = u => u ? (isStu(u) && u.isLeader ? '組長' : ROLES[u.role].n) : '';
 const sealCh = u => u ? (isStu(u) && u.isLeader ? '組' : ROLES[u.role].s) : '？';
@@ -433,7 +436,7 @@ V.home = () => {
     }
   }
   const todoH = todo.length ? `<div class="todo">${todo.map(([h, t, hot]) => `<a href="#${h}" class="${hot ? 'hot' : ''}">${esc(t)}</a>`).join('')}</div>` : '';
-  return ph(`${hi}，${esc(u.name)}`, sub) + todoH + body + `<div class="zones">${ZONES.map(zoneHTML).join('')}</div><p class="mute" style="font-size:13px;margin-top:18px">畫面上的人名、案件與數字都是原型用的範例資料。</p>`;
+  return ph(`${hi}，${esc(u.name)}`, sub) + todoH + body + `<div class="zones">${ZONES.map(zoneHTML).join('')}</div>`;
 };
 
 /* ---- 專區 ---- */
