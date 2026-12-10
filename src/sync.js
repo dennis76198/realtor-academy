@@ -842,14 +842,21 @@ SYNC.push = async function () {
       const soft = async (fn, what) => { try { const r = await fn(); if (r && r.error) SYNC.softWarn = what + '：' + r.error.message; } catch (e) { SYNC.softWarn = what + '：' + ((e && e.message) || e); } };
 
       /* 動態與鼓勵：只會新增或整則刪掉，不會改內容 */
+      /* ⚠️ 動態、鼓勵、讚這三種列只會「新增」或「整列刪掉」，內容永遠不會改。
+         所以一律用 ignoreDuplicates（ON CONFLICT DO NOTHING）送：id 已經在
+         雲端就什麼都不做。
+         不加這個參數的話，重送一筆既有的 id 會走 UPDATE，而 intern_feed 的
+         self 政策只開放 insert（16_intern_undo.sql 沒跑的話），整次同步就
+         會倒在 "new row violates row-level security policy (USING expression)
+         for table intern_feed" —— 連同他自己的日誌一起推不上去。 */
       const hadF = new Set((A.feed || []).map(x => x.id));
       /* 動態那一列只有本人（或幹部代發）寫得動 —— 規則是
          with check (who = auth.uid() or is_staff())。 */
       const newF = (B.feed || []).filter(x => !hadF.has(x.id) && U(x.who) && (amStaff || x.who === ME.id)).map(x => ({ id: x.id, who: U(x.who), kind: x.kind, body: x.body, created_at: ts(x.at) }));
-      if (newF.length) { const r = await c.from('intern_feed').upsert(newF); if (r.error) throw new Error('實習動態：' + r.error.message); }
+      if (newF.length) { const r = await c.from('intern_feed').upsert(newF, { ignoreDuplicates: true }); if (r.error) throw new Error('實習動態：' + r.error.message); }
       const hadC = new Set((A.cheers || []).map(x => x.id));
       const newC = (B.cheers || []).filter(x => !hadC.has(x.id) && x.from === ME.id && U(x.to)).map(x => ({ id: x.id, to_id: U(x.to), from_id: U(x.from), sticker: x.sticker, body: x.body || null, created_at: ts(x.at) }));
-      if (newC.length) { const r = await c.from('intern_cheers').upsert(newC); if (r.error) throw new Error('實習鼓勵：' + r.error.message); }
+      if (newC.length) { const r = await c.from('intern_cheers').upsert(newC, { ignoreDuplicates: true }); if (r.error) throw new Error('實習鼓勵：' + r.error.message); }
 
       const nowF = new Set((B.feed || []).map(x => x.id));
       const delF = (A.feed || []).filter(x => !nowF.has(x.id)).map(x => x.id);
@@ -865,7 +872,7 @@ SYNC.push = async function () {
         const a = mineOf(A), b = mineOf(B);
         const add = [...b].filter(x => !a.has(x)).map(f => ({ feed_id: f, user_id: myUid }));
         const del = [...a].filter(x => !b.has(x));
-        if (add.length) { const r = await c.from('intern_feed_likes').upsert(add); if (r.error) throw new Error('實習動態按讚：' + r.error.message); }
+        if (add.length) { const r = await c.from('intern_feed_likes').upsert(add, { ignoreDuplicates: true }); if (r.error) throw new Error('實習動態按讚：' + r.error.message); }
         if (del.length) { const r = await c.from('intern_feed_likes').delete().eq('user_id', myUid).in('feed_id', del); if (r.error) throw new Error('取消按讚：' + r.error.message); }
       }
     }
