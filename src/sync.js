@@ -271,6 +271,8 @@ SYNC.pull = async function () {
     /* 雲端還沒有這筆設定時也要留住預設值，不能變成 undefined —— 首頁讀它。 */
     if (!DB.settings) DB.settings = {};
     DB.settings.shift = { ...DEFAULT_SHIFT(), ...(DB.settings.shift || {}), ...((sRow && sRow.value) || {}) };
+    const eRow = (se.data || []).find(x => x.key === 'exam');
+    DB.settings.exam = { ...DEFAULT_EXAM(), ...(DB.settings.exam || {}), ...((eRow && eRow.value) || {}) };
     if (!DB.settings.shift.closed) DB.settings.shift.closed = [];
 
     DB.posts = keepLocal('posts', DB.posts);
@@ -848,10 +850,16 @@ SYNC.push = async function () {
       }
     }
 
-    /* 設定：只有院長與秘書改得動（資料庫規則也是 is_admin） */
-    if (amAdmin && JSON.stringify(prev.settings) !== JSON.stringify(now.settings)) {
-      const r = await c.from('settings').upsert({ key: 'shift', value: now.settings.shift, updated_at: new Date().toISOString() });
-      if (r.error) throw new Error('排班設定：' + r.error.message);
+    /* 設定：只有院長與秘書改得動（資料庫規則也是 is_admin）。
+       一個 key 一列，只送真的變了的那一列。 */
+    if (amAdmin) {
+      const at = new Date().toISOString();
+      const sets = [['shift', '排班設定'], ['exam', '考核設定']];
+      for (const [k, label] of sets) {
+        if (JSON.stringify((prev.settings || {})[k]) === JSON.stringify((now.settings || {})[k])) continue;
+        const r = await c.from('settings').upsert({ key: k, value: now.settings[k], updated_at: at });
+        if (r.error) throw new Error(label + '：' + r.error.message);
+      }
     }
 
     /* 出席：整表重寫，資料量小（課堂數 × 人數） */

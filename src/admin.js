@@ -2,9 +2,9 @@
 V.admin = () => {
   const ro = !can(ME, 'admin');          // 助教：看得到，改不了
   const tab = UI.adTab || 'people';
-  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['hr', '人事檢核'], ['lic', '營業員課程'], ['shift', '排班設定'], ['perm', '權限說明'], ['data', '示範資料']]
+  const T = [['people', '人員與角色'], ['cohorts', '梯次與分組'], ['hr', '人事檢核'], ['lic', '營業員課程'], ['shift', '排班設定'], ['exam', '考核'], ['perm', '權限說明'], ['data', '示範資料']]
     .filter(([k]) => !(ro && k === 'data'));   // 清空／重設示範資料不給唯讀的人看到
-  const body = ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, perm: adPerm, data: adData }[tab] || adPeople)();
+  const body = ({ people: adPeople, cohorts: adCohorts, hr: adHr, lic: adLic, shift: adShift, exam: adExam, perm: adPerm, data: adData }[tab] || adPeople)();
   return ph('後台管理', ro
     ? '可以查看梯次、分組、人事檢核與報名狀況。修改要請院長或秘書處理。'
     : '設定人員身分、組長、梯次與排班規則。院長與秘書可以使用。')
@@ -577,6 +577,60 @@ FORMS.shiftSet = f => {
   Object.assign(DB.settings.shift, { month: f.month.value, deadline: f.deadline.value, from: f.from.value, to: f.to.value, blocks: bl, closed: cl });
   UI.bd = null; UI.shM = null; save(); render(); toast('排班設定已儲存');
 };
+/* ---- 考核 ----
+   標準是「考核期間內，每一週要發幾件案、帶看幾組」。達成數不另外記一份，
+   直接用學員在「我的案件」填的資料算 —— 案件的週次就是發案，帶看取
+   每週數據的「帶看」欄。學員改案件，這裡跟著動，不會有兩套數字打架。 */
+function adExam() {
+  const E = examSet(), ws = examWeeks(E), F = UI.exF || (UI.exF = { co: '' });
+  const form = `<form class="card" data-form="examSet" style="display:grid;gap:14px;max-width:720px">
+   <label class="ck"><input type="checkbox" name="on"${E.on ? ' checked' : ''}><span>開啟考核（學員在「我的案件」會看到自己的進度）</span></label>
+   <div class="grid2">
+    <label class="f">考核開始<input type="date" name="from" value="${esc(E.from || '')}"></label>
+    <label class="f">考核結束<input type="date" name="to" value="${esc(E.to || '')}"></label>
+    <label class="f">每週案件宣傳<input type="number" name="cases" min="0" step="1" value="${E.cases}"></label>
+    <label class="f">每週帶看組數<input type="number" name="shows" min="0" step="1" value="${E.shows}"></label>
+   </div>
+   <p class="mute" style="font-size:13.5px;margin:-4px 0 0">期間以「週」計算，跟系統其他統計一樣從星期一算起。${ws.length ? `目前設定涵蓋 <b>${ws.length}</b> 週（${wkLabel(ws[0])} 到 ${wkLabel(ws[ws.length - 1])}），全期需求是每人 <b>${ws.length * E.cases}</b> 件案件宣傳、<b>${ws.length * E.shows}</b> 組帶看。` : '填好起訖日期才會開始計算。'}</p>
+   <div><button class="btn pri">儲存考核設定</button></div></form>`;
+
+  if (!examOn()) return form + `<div class="empty" style="margin-top:12px">${E.from && E.to ? '考核還沒開啟，勾選上面那一格就會開始計算。' : '設定考核期間並開啟後，這裡會列出每位學員的達成狀況與落差。'}</div>`;
+
+  let us = studentsOf().filter(u => !F.co || u.cohort === F.co);
+  const rows = us.map(u => ({ u, st: examStat(u.id, E, ws) }));
+  rows.sort((a, b) => (b.st.lateC + b.st.lateS) - (a.st.lateC + a.st.lateS) || a.u.id.localeCompare(b.u.id));
+  const okN = rows.filter(r => r.st.ok).length, lateN = rows.filter(r => r.st.lateC || r.st.lateS).length;
+  const cell = (got, due, need, unit) => {
+    const short = Math.max(0, due - got);
+    return `<td class="nw"><b class="${short ? 't-hot' : 't-ok'}">${got}</b> <span class="mute">/ ${need} ${unit}</span>${short ? `<br><small class="t-hot">目前進度差 ${short}</small>` : ''}</td>`;
+  };
+  const table = `<div class="scroll"><table class="tbl"><thead><tr><th>學員</th><th>梯次・組別</th><th>案件宣傳</th><th>帶看</th><th>還差</th><th>沒達標的週</th></tr></thead><tbody>${rows.map(({ u, st }) => `<tr>
+    <td class="nw"><b>${esc(u.name)}</b> <span class="mute">${esc(u.id)}</span></td>
+    <td class="nw"><span class="mute">${esc(coName(u.cohort))}・${esc(grpName(u))}</span></td>
+    ${cell(st.cases, st.dueC, st.needC, '件')}
+    ${cell(st.shows, st.dueS, st.needS, '組')}
+    <td class="nw">${st.ok ? '<b class="t-ok">已達標</b>' : `${st.gapC ? `案件 <b class="t-hot">${st.gapC}</b> 件` : ''}${st.gapC && st.gapS ? '、' : ''}${st.gapS ? `帶看 <b class="t-hot">${st.gapS}</b> 組` : ''}`}</td>
+    <td>${st.miss.length ? st.miss.map(w => `<span class="tag">${wkLabel(w)}</span>`).join(' ') : '<span class="mute">—</span>'}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">這個條件下沒有學員</div></td></tr>'}</tbody></table></div>`;
+
+  return form
+    + `<h3 class="h3" style="margin-top:18px">達成狀況 <span class="mute">${rows.length} 位學員・${okN} 位已達全期標準・${lateN} 位進度落後</span></h3>`
+    + `<div class="row" style="margin-bottom:8px"><select id="exCo" data-chg="exF" data-k="co" aria-label="梯次">${opt('', '全部梯次', F.co)}${DB.cohorts.map(c => opt(c.id, c.name, F.co)).join('')}</select></div>`
+    + `<p class="mute" style="font-size:13.5px;margin:0 0 8px">「目前進度差」算的是已經過完的週；「還差」算的是整個考核期間的總需求。數字都來自學員「我的案件」裡的案件與每週帶看。</p>`
+    + table;
+}
+CHG.exF = el => { UI.exF[el.dataset.k] = el.value; render(); };
+FORMS.examSet = f => {
+  const from = f.from.value, to = f.to.value;
+  if (f.on.checked && !(from && to)) return toast('要開啟考核，請先填考核期間的起訖日期');
+  if (from && to && to < from) return toast('考核結束日不能早於開始日');
+  Object.assign(DB.settings.exam, {
+    on: f.on.checked, from, to,
+    cases: Math.max(0, Number(f.cases.value) || 0),
+    shows: Math.max(0, Number(f.shows.value) || 0)
+  });
+  save(); render(); toast('考核設定已儲存');
+};
+
 function adPerm() {
   const cols = ['院長', '秘書', '助教', '守護長', '法務長', '組長', '學員'];
   return `<p class="mute" style="margin-bottom:10px;font-size:14px">原型目前的權限安排，依規格「秘書原則上與院長相同」，只差不能動院長帳號。哪裡要調整跟我說。</p><div class="scroll"><table class="tbl"><thead><tr><th>功能</th>${cols.map(c => `<th style="text-align:center">${c}</th>`).join('')}</tr></thead><tbody>${PERM_TABLE.map(([f, v]) => `<tr><td>${f}</td>${v.map(x => `<td style="text-align:center">${x ? '<b class="t-hot" aria-label="可以">●</b>' : '<span class="mute" aria-label="不行">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;

@@ -47,6 +47,7 @@ V.cases = () => {
   const labs = weeks.map(w => md(w));
   const tl = i => wkLabel(weeks[i]);
   return ph('我的案件', '每週把發出去的案件貼上來，回報瀏覽、買方、帶看與客戶溫度，院長和助教會在這裡給你回饋。', '<button class="btn pri" data-act="newCase">＋ 新增本週案件</button>')
+    + examBar(ME.id)
     + weekChips(weeks, wk, 'caseWeek')
     + `<div id="sum">${sumBar(a)}</div>`
     + `<div class="charts" style="margin-top:18px"><div class="chart"><h4>每週發案 <span class="mute">件</span></h4>${vbars(ser('cases'), labs, ci, '件', tl)}</div><div class="chart"><h4>每週帶看 <span class="mute">組</span></h4>${vbars(ser('shows'), labs, ci, '組', tl)}</div><div class="chart"><h4>客戶溫度 <span class="mute">當週新登記</span></h4>${stackTemps(weeks.slice(-5).map(w => ({ label: md(w), ...aggr(mine, w) })))}</div></div>`
@@ -54,6 +55,28 @@ V.cases = () => {
     + `<h3 class="h3">持續追蹤中 <span class="mute">${going.length} 件・發文後 4 週內、未成交未下架</span></h3>${going.map(l => caseCard(l, wk, true)).join('') || '<div class="empty">沒有追蹤中的案件</div>'}`
     + (old ? `<p class="mute" style="margin-top:14px;font-size:14px">另有 ${old} 件較早的案件已結束追蹤，切換到當時的週次就能看到。</p>` : '');
 };
+/* 學員自己的考核進度。數字跟下面的圖表同一個來源（aggr），
+   不會出現「上面說差兩件、下面圖表看起來夠了」這種事。 */
+function examBar(uid) {
+  if (!examOn()) return '';
+  const E = examSet(), ws = examWeeks(E), st = examStat(uid, E, ws);
+  if (!ws.length) return '';
+  const line = (label, got, due, need, unit) => {
+    const short = Math.max(0, due - got), pct = need ? Math.min(100, Math.round(got / need * 100)) : 100;
+    return `<div class="exrow"><span class="exlab">${label}</span>
+      <span class="exbar"><i style="width:${pct}%" class="${short ? 'late' : ''}"></i></span>
+      <span class="exnum"><b class="${short ? 't-hot' : 't-ok'}">${got}</b> <span class="mute">/ ${need} ${unit}</span></span>
+      <span class="exgap">${short ? `<b class="t-hot">目前還差 ${short} ${unit}</b>` : '<span class="t-ok">進度達標</span>'}</span></div>`;
+  };
+  const over = TODAY_S > E.to;
+  return `<div class="card exam"><div class="row" style="justify-content:space-between;align-items:baseline;gap:8px">
+     <b>考核進度</b>
+     <span class="mute" style="font-size:13.5px">${md(E.from)}–${md(E.to)}・共 ${ws.length} 週・每週 ${E.cases} 件案件宣傳與 ${E.shows} 組帶看${over ? '・已結束' : `・已過 ${st.done} 週`}</span></div>
+   ${line('案件宣傳', st.cases, st.dueC, st.needC, '件')}
+   ${line('帶看', st.shows, st.dueS, st.needS, '組')}
+   ${st.miss.length ? `<p class="mute" style="font-size:13.5px;margin:8px 0 0">沒達到當週標準的週次：${st.miss.map(w => wkLabel(w)).join('、')}</p>` : ''}
+   <p class="mute" style="font-size:13.5px;margin:6px 0 0">數字取自下面的案件：案件宣傳算當週新發的件數，帶看取每件案件「每週數據」裡填的帶看組數。</p></div>`;
+}
 ACT.caseWeek = el => { UI.caseWeek = el.dataset.v; render(); };
 CHG.stat = el => {
   const l = IX.l.get(el.dataset.id), wk = UI.caseWeek || CUR_WEEK;

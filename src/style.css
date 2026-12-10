@@ -511,6 +511,19 @@ a.lname{color:var(--slate)}
    回報成「按了沒反應」。空的時候完全不佔位。 */
 .lgerr:empty{display:none}
 .lgerr{padding:10px 12px;border:1px solid var(--hot);border-radius:8px;background:var(--redbg);color:var(--hot);font-size:14px;line-height:1.5;font-weight:600}
+/* 考核進度條 */
+.card.exam{display:grid;gap:10px;margin-bottom:14px}
+.exrow{display:grid;grid-template-columns:5.5em 1fr auto auto;align-items:center;gap:10px}
+.exlab{font-weight:600;font-size:14px}
+.exbar{position:relative;height:9px;border-radius:999px;background:var(--line);overflow:hidden;min-width:60px}
+.exbar i{display:block;height:100%;border-radius:999px;background:var(--ok,#1a7f4b)}
+.exbar i.late{background:var(--hot)}
+.exnum{font-size:14px;white-space:nowrap}
+.exgap{font-size:13px;white-space:nowrap}
+@media (max-width:640px){
+  .exrow{grid-template-columns:4.5em 1fr;row-gap:4px}
+  .exnum,.exgap{grid-column:2;justify-self:start}
+}
 .syncerr{margin-top:6px;padding:6px 8px;border:1px solid var(--hot);border-radius:6px;background:var(--redbg);color:var(--hot);font-size:11px;line-height:1.45;word-break:break-word}
 .chip.ghost{opacity:.75;border-style:dashed}
 .chip.ghost:hover{opacity:1;border-style:solid}

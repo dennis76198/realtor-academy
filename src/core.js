@@ -331,6 +331,7 @@ function migrate(d) {
   if (!d.settings) d.settings = {};
   /* 補回缺的排班設定。少任何一個欄位都會讓首頁畫不出來。 */
   d.settings.shift = { ...DEFAULT_SHIFT(), ...(d.settings.shift || {}) };
+  d.settings.exam = { ...DEFAULT_EXAM(), ...(d.settings.exam || {}) };
   if (!d.settings.shift.closed) d.settings.shift.closed = [];
   if (!(d.settings.shift.blocks || []).length) d.settings.shift.blocks = DEFAULT_SHIFT().blocks;
   return d;
@@ -364,7 +365,13 @@ function DEFAULT_SHIFT() {
     from: '09:00', to: '21:00', closed: []
   };
 }
-const EMPTY_DB = () => ({ v: 1, cohorts: [], users: [], listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: { shift: DEFAULT_SHIFT() }, library: [], groupPlan: {} });
+/* 考核。標準是「考核期間內，每一週要發幾件案、帶看幾組」。
+   數字不另外記一份 —— 直接取學員「我的案件」算出來的當週統計，
+   學員在案件裡填什麼，考核就跟著動。 */
+function DEFAULT_EXAM() {
+  return { on: false, from: '', to: '', cases: 3, shows: 2 };
+}
+const EMPTY_DB = () => ({ v: 1, cohorts: [], users: [], listings: [], posts: [], shifts: [], courses: [], attend: {}, reviewed: {}, settings: { shift: DEFAULT_SHIFT(), exam: DEFAULT_EXAM() }, library: [], groupPlan: {} });
 /* 全新的瀏覽器一律從空的開始，不再先灌一份示範資料。
    以前會灌，是為了讓公開網址能直接試玩；但示範登入早就停用了，沒有人
    看得到那份資料，它唯一的作用反而是在第一次登入時被推上雲端，變成
@@ -423,3 +430,40 @@ function leadersOf(cohort) { return DB.users.filter(u => isStu(u) && u.isLeader 
 function lsOf(users) { const o = []; for (const u of users) { const a = IX.byUser.get(u.id); if (a) o.push(...a); } return o; }
 function isActive(l, wk) { return l.week <= wk && wkDiff(l.week, wk) <= 3 && !(l.closed && l.closed < wk) && !(l.deal && l.deal.week < wk); }
 function pendingReview(l) { return !l.review; }
+
+/* ========== 考核 ========== */
+const examSet = () => (DB.settings && DB.settings.exam) || DEFAULT_EXAM();
+const examOn = () => { const E = examSet(); return !!(E.on && E.from && E.to); };
+/* 考核期間涵蓋哪幾週（一律以週一為界，跟其他統計同一套） */
+function examWeeks(E = examSet()) {
+  if (!E.from || !E.to) return [];
+  const a = weekKey(parseYmd(E.from)), b = weekKey(parseYmd(E.to));
+  if (b < a) return [];
+  const o = [];
+  for (let w = a; w <= b && o.length < 104; w = wkAdd(w, 1)) o.push(w);
+  return o;
+}
+/* 已經過完的週次。期間還沒走完時，用這個算「到目前為止應該要有多少」，
+   不然第一天就顯示差一大截，看不出誰真的落後。 */
+const examWeeksDone = (ws = examWeeks()) => ws.filter(w => w <= CUR_WEEK);
+/* 一位學員的考核達成狀況。ls 可以外部傳進來，批次算的時候省一次查表。 */
+function examStat(uid, E = examSet(), ws = examWeeks(E)) {
+  const ls = IX.byUser.get(uid) || [];
+  const done = examWeeksDone(ws);
+  let cases = 0, shows = 0;
+  const miss = [];
+  for (const w of ws) {
+    const t = aggr(ls, w);
+    cases += t.cases; shows += t.shows;
+    if (w <= CUR_WEEK && (t.cases < E.cases || t.shows < E.shows)) miss.push(w);
+  }
+  const needC = ws.length * (E.cases || 0), needS = ws.length * (E.shows || 0);
+  const dueC = done.length * (E.cases || 0), dueS = done.length * (E.shows || 0);
+  return {
+    weeks: ws.length, done: done.length, cases, shows,
+    needC, needS, dueC, dueS,
+    gapC: Math.max(0, needC - cases), gapS: Math.max(0, needS - shows),
+    lateC: Math.max(0, dueC - cases), lateS: Math.max(0, dueS - shows),
+    miss, ok: cases >= needC && shows >= needS
+  };
+}
