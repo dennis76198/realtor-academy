@@ -394,6 +394,25 @@ SYNC.saveSnap = function () {
 SYNC.loadSnap = function () {
   try { const s = localStorage.getItem(SNAPK); if (s) this._snap = JSON.parse(s); } catch (e) { this._snap = null; }
   try { localStorage.removeItem('shizhan-sync-snap'); } catch (e) { /* 舊版留下的，清掉 */ }
+  this.fixInternSnap();
+};
+/* ⚠️ 2026-12-10 修補。push 裡的「店內實習」整段曾經被誤包在
+   if (amAdmin) { } 裡面（課程那一段加上身分判斷時沒有跟著縮排，
+   括號就一路吃到出席才收掉）—— 學員與助教在實習護照存的每一筆
+   都沒有被送上雲端，快照卻照樣記成「已同步」。
+   光把括號修好不夠：那些裝置的快照仍然宣稱實習資料已經同步，
+   下一次 pull 就會用雲端那份（空的）把它們蓋掉。
+   所以把快照裡的 intern 抹掉一次，讓它重新被當成「還沒上傳」，
+   登入時那段「先推再拉」就會把本機這份補上去。
+   只跑一次（旗標記在 localStorage），重複執行也無害 —— 推送是
+   upsert，而且刪除只看 A 有 B 沒有，A 空的時候不會刪掉任何東西。 */
+const IPFIXK = 'shizhan-intern-resync-v1';
+SYNC.fixInternSnap = function () {
+  try {
+    if (localStorage.getItem(IPFIXK)) return;
+    if (this._snap && this._snap.intern) delete this._snap.intern;
+    localStorage.setItem(IPFIXK, new Date().toISOString());
+  } catch (e) { /* 旗標存不下就下次再補一次，沒有副作用 */ }
 };
 /* 本機有、雲端還沒有的東西。重新整理之後 _snap 從 localStorage 讀回來，
    才判斷得出來。 */
@@ -703,46 +722,47 @@ SYNC.push = async function () {
 
     /* 課程、教材、出席都是後台在維護的，學員端不碰 */
     if (amAdmin) {
-    const ksGone = prev.courses.filter(a => !now.courses.some(b => b.id === a.id)).map(a => a.id);
-    if (ksGone.length) { const r = await c.from('courses').delete().in('id', ksGone); if (r.error) throw new Error('刪課程：' + r.error.message); }
-    const ksPrev = new Map(prev.courses.map(k => [k.id, JSON.stringify(k)]));
-    const ksDirty = now.courses.filter(k => ksPrev.get(k.id) !== JSON.stringify(k));
-    if (ksDirty.length) {
-      /* time_text 是後來加的欄位。資料表還沒補上就整條路掛掉太脆弱 ——
-         課程連帶它底下的教材檔案都推不上去，而且下一次 pull 會把本機
-         剛加的檔案洗掉。偵測到欄位不存在就先不送那一欄，其餘照常。 */
-      const kRow = k => ({
-        id: k.id, cohort_id: (k.cohort && k.cohort !== 'all') ? k.cohort : null,
-        seq: k.no || null, title: k.title || '(未命名)',
-        lecturer: k.teacher || null, date: k.date || null
-      });
-      let r = await c.from('courses').upsert(ksDirty.map(k => ({ ...kRow(k), time_text: k.time || null })));
-      if (r.error && /time_text/.test(r.error.message || '')) {
-        SYNC.noTimeCol = true;
-        r = await c.from('courses').upsert(ksDirty.map(kRow));
+      const ksGone = prev.courses.filter(a => !now.courses.some(b => b.id === a.id)).map(a => a.id);
+      if (ksGone.length) { const r = await c.from('courses').delete().in('id', ksGone); if (r.error) throw new Error('刪課程：' + r.error.message); }
+      const ksPrev = new Map(prev.courses.map(k => [k.id, JSON.stringify(k)]));
+      const ksDirty = now.courses.filter(k => ksPrev.get(k.id) !== JSON.stringify(k));
+      if (ksDirty.length) {
+        /* time_text 是後來加的欄位。資料表還沒補上就整條路掛掉太脆弱 ——
+           課程連帶它底下的教材檔案都推不上去，而且下一次 pull 會把本機
+           剛加的檔案洗掉。偵測到欄位不存在就先不送那一欄，其餘照常。 */
+        const kRow = k => ({
+          id: k.id, cohort_id: (k.cohort && k.cohort !== 'all') ? k.cohort : null,
+          seq: k.no || null, title: k.title || '(未命名)',
+          lecturer: k.teacher || null, date: k.date || null
+        });
+        let r = await c.from('courses').upsert(ksDirty.map(k => ({ ...kRow(k), time_text: k.time || null })));
+        if (r.error && /time_text/.test(r.error.message || '')) {
+          SYNC.noTimeCol = true;
+          r = await c.from('courses').upsert(ksDirty.map(kRow));
+        }
+        if (r.error) throw new Error('課程：' + r.error.message);
+        // 該堂的影片與檔案整批重寫
+        for (const k of ksDirty) {
+          let d = await c.from('course_assets').delete().eq('course_id', k.id); if (d.error) throw new Error('課程教材：' + d.error.message);
+          const rows = [
+            ...(k.videos || []).map(v => ({ id: v.id, course_id: k.id, kind: 'video', name: v.title || '影片', url: v.url || null, created_at: ts(v.at) })),
+            ...(k.files || []).map(f => ({ id: f.id, course_id: k.id, kind: f.kind || 'pdf', name: f.name || '未命名檔案', storage_path: f.stored ? f.id : null, note: f.size || null, uploaded_by: N2U.get(f.by) || null, created_at: ts(f.at) })),
+          ];
+          if (rows.length) { d = await c.from('course_assets').insert(rows); if (d.error) throw new Error('課程教材：' + d.error.message); }
+        }
       }
-      if (r.error) throw new Error('課程：' + r.error.message);
-      // 該堂的影片與檔案整批重寫
-      for (const k of ksDirty) {
-        let d = await c.from('course_assets').delete().eq('course_id', k.id); if (d.error) throw new Error('課程教材：' + d.error.message);
-        const rows = [
-          ...(k.videos || []).map(v => ({ id: v.id, course_id: k.id, kind: 'video', name: v.title || '影片', url: v.url || null, created_at: ts(v.at) })),
-          ...(k.files || []).map(f => ({ id: f.id, course_id: k.id, kind: f.kind || 'pdf', name: f.name || '未命名檔案', storage_path: f.stored ? f.id : null, note: f.size || null, uploaded_by: N2U.get(f.by) || null, created_at: ts(f.at) })),
-        ];
-        if (rows.length) { d = await c.from('course_assets').insert(rows); if (d.error) throw new Error('課程教材：' + d.error.message); }
-      }
-    }
 
-    /* 教材資料庫（course_id 為 null 的那些） */
-    if (JSON.stringify(prev.library) !== JSON.stringify(now.library)) {
-      const libGone = prev.library.filter(a => !now.library.some(b => b.id === a.id)).map(a => a.id);
-      if (libGone.length) { const r = await c.from('course_assets').delete().in('id', libGone); if (r.error) throw new Error('刪教材：' + r.error.message); }
-      const rows = now.library.map(x => ({
-        id: x.id, course_id: null, kind: x.kind || 'pdf', name: x.name || '未命名檔案', url: x.url || null,
-        storage_path: x.stored ? x.id : null, category: x.cat || null, note: x.size || null,
-        uploaded_by: N2U.get(x.by) || null, created_at: ts(x.at)
-      }));
-      if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
+      /* 教材資料庫（course_id 為 null 的那些） */
+      if (JSON.stringify(prev.library) !== JSON.stringify(now.library)) {
+        const libGone = prev.library.filter(a => !now.library.some(b => b.id === a.id)).map(a => a.id);
+        if (libGone.length) { const r = await c.from('course_assets').delete().in('id', libGone); if (r.error) throw new Error('刪教材：' + r.error.message); }
+        const rows = now.library.map(x => ({
+          id: x.id, course_id: null, kind: x.kind || 'pdf', name: x.name || '未命名檔案', url: x.url || null,
+          storage_path: x.stored ? x.id : null, category: x.cat || null, note: x.size || null,
+          uploaded_by: N2U.get(x.by) || null, created_at: ts(x.at)
+        }));
+        if (rows.length) { const r = await c.from('course_assets').upsert(rows); if (r.error) throw new Error('教材：' + r.error.message); }
+      }
     }
 
     /* ── 店內實習 ───────────────────────────────────
@@ -863,13 +883,12 @@ SYNC.push = async function () {
     }
 
     /* 出席：整表重寫，資料量小（課堂數 × 人數） */
-    if (JSON.stringify(prev.attend) !== JSON.stringify(now.attend)) {
+    if (amAdmin && JSON.stringify(prev.attend) !== JSON.stringify(now.attend)) {
       const rows = [];
       Object.entries(now.attend || {}).forEach(([cid, m]) =>
         Object.entries(m || {}).forEach(([n, stt]) => { const u = N2U.get(n); if (u && stt) rows.push({ course_id: cid, user_id: u, status: stt }); }));
       let r = await c.from('attendance').delete().neq('course_id', '\u0000'); if (r.error) throw new Error('出席：' + r.error.message);
       if (rows.length) { r = await c.from('attendance').insert(rows); if (r.error) throw new Error('出席：' + r.error.message); }
-    }
     }
     /* 已複習：資料庫規則是「每個人只能寫自己那幾列」，院長也不例外，
        所以這裡一律只送自己的差異，不做整表重寫。 */
