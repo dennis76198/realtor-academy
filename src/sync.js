@@ -767,13 +767,14 @@ SYNC.push = async function () {
 
     /* ── 店內實習 ───────────────────────────────────
        寫入權限跟畫面上一致：名冊只有院長與秘書；進度與日誌是本人或幹部；
-       檢核是店長或帶他的師父。這裡先擋一次，不要送出注定被 RLS 退回的列。 */
+       檢核是店長與助教。這裡先擋一次，不要送出注定被 RLS 退回的列。 */
     if (JSON.stringify(prev.intern) !== JSON.stringify(now.intern)) {
       const A = prev.intern || {}, B = now.intern || {};
       const U = n => N2U.get(n) || null;
       const diff = (a, b) => JSON.stringify(a || null) !== JSON.stringify(b || null);
-      const mentorOf = n => ((B.members || {})[n] || {}).mentor;
-      const mayCheck = n => amAdmin || mentorOf(n) === ME.id;
+      /* 檢核：院長、秘書、助教都寫得動（18_intern_ta_check.sql 之後
+         資料庫那邊也是 is_staff()）。不再看名冊上指定了哪位師父。 */
+      const mayCheck = () => amStaff;
 
       if (amAdmin) {
         for (const n of Object.keys(B.members || {})) {

@@ -123,8 +123,13 @@ const ipMentorOf = id => (ipDB().members[id] || {}).mentor || '';
 /* 師父＝助教、店長＝院長與秘書。沒有另一套身分。 */
 const ipStaff = () => can(ME, 'review');            // 院長、秘書、助教
 const ipAdmin = () => can(ME, 'admin');             // 院長、秘書
-const ipIsMentor = id => ipMentorOf(id) === ME.id;
-const ipCanCheck = id => ipAdmin() || ipIsMentor(id);
+/* 檢核與檢核意見：院長、秘書、助教都能按，跟畫面上其他幹部權限一致。
+   原本限定「院長、秘書，或名冊上指定給他的師父」—— 實際運作時助教常要
+   互相代班，指定的那位不在就卡住了。名冊上的師父仍然會顯示在護照上，
+   只是不再當成按檢核的門檻。
+   ⚠️ 資料庫那邊是 18_intern_ta_check.sql 把 intern_checks 的寫入改成
+      is_staff()。兩邊要一致，不然助教按了會被 RLS 退回、整次同步失敗。 */
+const ipCanCheck = id => ipStaff();
 const ipJoined = u => isStu(u);
 const ipLv = xp => { let n = 0; IP_LEVELS.forEach((l, i) => { if (xp >= l[0]) n = i; }); return { n: n + 1, title: IP_LEVELS[n][1], lo: IP_LEVELS[n][0], hi: (IP_LEVELS[n + 1] || [null])[0] }; };
 const ipAgo = iso => {
@@ -371,7 +376,7 @@ function ipToday(c, i, d, un, canEdit) {
   const chk = `<div class="card"><div class="row" style="gap:10px;align-items:baseline;flex-wrap:wrap">
     <b style="font:700 18px/1.2 'Noto Serif TC',serif">${w === 5 ? '結訓' : IP_WEEKS[w][0]}檢核</b>
     <span class="tag ${c.passed(w) ? 'ok' : ''}">${c.passed(w) ? '已通過' : `${c.items(w).filter(it => c.ok(w, it.k)).length} / ${c.items(w).length} 項`}</span>
-    <span class="mute" style="font-size:13px">${mayChk ? '確認後按「確認」，全部確認就通過' : '由店長或師父確認'}</span></div>
+    <span class="mute" style="font-size:13px">${mayChk ? '確認後按「確認」，全部確認就通過' : '由店長或助教確認'}</span></div>
     ${w === 3 && !c.pr.track ? '<p class="mute" style="font-size:13px;margin:8px 0 0">選好路線後，會再多出這條路線自己的檢核項目。</p>' : ''}
     <ul class="ip-list">${c.items(w).map(({ k, t }) => {
     const o = c.ok(w, k), it = o ? c.ck.items['w' + w][k] : null, h = hint(k);
@@ -509,7 +514,7 @@ FORMS.ipReply = f => {
 };
 ACT.ipChk = el => {
   const id = ipTargetId(), w = Number(el.dataset.w), k = el.dataset.k;
-  if (!ipCanCheck(id)) return toast('只有店長或這位實習生的師父能確認');
+  if (!ipCanCheck(id)) return toast('只有店長與助教能確認');
   const c = ipCtx(id), was = c.passed(w), ck = ipCk(id);
   ck.items = ck.items || {}; ck.items['w' + w] = ck.items['w' + w] || {};
   if (ck.items['w' + w][k]) delete ck.items['w' + w][k];
@@ -518,7 +523,12 @@ ACT.ipChk = el => {
   ipAnnounce(id); save(); render();
 };
 FORMS.ipNote = f => {
-  const id = ipTargetId(), ck = ipCk(id);
+  const id = ipTargetId();
+  /* 跟 ipChk 一樣擋一次。只靠「表單沒畫出來」不算擋住，而且存進本機卻
+     推不上雲端的列，之後只會變成對不起來的資料。
+     擋在 ipCk() 之前 —— 那個函式會順手把空白的檢核列建出來。 */
+  if (!ipCanCheck(id)) return toast('只有店長與助教能寫檢核意見');
+  const ck = ipCk(id);
   ck.notes = ck.notes || {}; ck.notes['w' + f.w.value] = f.text.value.trim();
   save(); render(); toast('已存檢核意見');
 };
