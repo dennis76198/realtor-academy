@@ -75,7 +75,7 @@ function adPeople() {
        ? `<input class="nm" value="${esc(u.name)}" data-chg="uName" data-id="${esc(u.id)}" aria-label="${esc(u.id)} 的姓名" style="width:7em">`
        : esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
      <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
-     <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? esc(u.groupName) : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
+     <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? (esc(u.groupName) || '（還沒有組名）') : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
      <td>${st ? (can(ME, 'admin')
       ? `<select aria-label="${esc(u.name)} 的實習師父" data-chg="ipMentor" data-id="${esc(u.id)}" style="min-width:7em">${opt('', '未指定', ipMentorOf(u.id))}${DB.users.filter(x => x.role === 'ta' || x.role === 'dean' || x.role === 'secretary').map(x => opt(x.id, x.name, ipMentorOf(u.id))).join('')}</select>`
       : `<span class="mute">${esc(ipMentorOf(u.id) ? uName(ipMentorOf(u.id)) : '—')}</span>`) : '<span class="mute">—</span>'}</td>
@@ -314,7 +314,10 @@ FORMS.rnG = f => {
   const co = f.co.value, old = f.old.value, g = f.g.value.trim();
   if (g !== old && groupNamesOf(co).includes(g)) return toast(`${coName(co)}已經有「${g}」了`);
   const l = leadersOf(co).find(x => x.groupName === old);
-  if (l) l.groupName = g; else { const a = planOf(co), i = a.indexOf(old); if (i >= 0) a[i] = g; }
+  /* 有組長的組，同步那邊會比對組長、直接改雲端那一列的名字（組員的 group_id
+     指著那一列，不能用「刪掉舊的、開一組新的」）。沒有組長的組本來就沒有組員，
+     改名就把舊名字登記成要刪，不然雲端會留一個空殼。 */
+  if (l) l.groupName = g; else { const a = planOf(co), i = a.indexOf(old); if (i >= 0) a[i] = g; SYNC.drop('groups', co + '\u0000' + old); }
   save(); closeModal(); render(); toast('已改名');
 };
 ACT.delG = async el => {
@@ -322,6 +325,8 @@ ACT.delG = async el => {
   const n = l ? studentsOf({ leader: l.id }).length : 0;
   if (!(await askConfirm(`刪除「${esc(g)}」？${l ? `組長 ${esc(l.name)} 和組員共 ${n} 人會變成未分組。` : ''}`, '刪除'))) return;
   if (l) { dropLeader(l); l.leaderId = null; } else unplan(co, g);
+  // 要明確登記雲端也刪 —— 同步那邊不再用「本機看不到」推斷要刪哪一組
+  SYNC.drop('groups', co + '\u0000' + g);
   save(); render(); toast(`已刪除「${g}」`);
 };
 

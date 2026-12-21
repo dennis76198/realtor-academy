@@ -21,7 +21,7 @@ const SYNC = {
      下一次同步就把雲端還在的東西刪光。profiles 早就改掉了（見 toDelete
      旁邊那段註解），這三張表一直沒跟上。
      寧可留下沒人要的舊資料，也不要自動刪。 */
-  gone: { listings: new Set(), shifts: new Set(), posts: new Set() },
+  gone: { listings: new Set(), shifts: new Set(), posts: new Set(), groups: new Set() },
   state: 'idle',      // 'idle' | 'pulling' | 'pushing' | 'ok' | 'error'
   msg: '',
   at: 0,              // 上次同步成功的時間
@@ -130,14 +130,24 @@ SYNC.pull = async function () {
        學員會在下一次 pull 被整批抹掉 —— 那是實際發生過的資料遺失。 */
     const pendingUsers = (DB.users || []).filter(u => !u._uuid && !u._demo);
 
-    // 小組：資料庫是一張表，本機是「組長身上掛 groupName、組員掛 leaderId」
+    /* 小組：資料庫是一張表，本機是「組長身上掛 groupName、組員掛 leaderId」。
+       ⚠️ 2026-12-21。組長的組名要從 groups.leader_id 反查，不可以只看
+          profiles.group_id。只看 group_id 的話，組長那一欄一旦變成空的
+          （小組被刪掉連帶清空、匯入中斷、哪一次同步寫壞），整組就從本機
+          消失 —— 接著 push 會把它當成「使用者刪掉了」去刪雲端那一列，刪組
+          又把所有組員的 group_id 連帶清成 null，一路滾成整梯都沒有分組。
+          第一梯 40 人的分組就是這樣全部掉光的。 */
     const gById = new Map(gr.data.map(g => [g.id, g]));
-    DB.users = pf.data.filter(p => p.status === 'active').map(p => {
-      const g = p.group_id ? gById.get(p.group_id) : null;
+    const gByLeader = new Map(gr.data.filter(g => g.leader_id).map(g => [g.leader_id, g]));
+    const activePf = pf.data.filter(p => p.status === 'active');
+    DB.users = activePf.map(p => {
+      const g = (p.is_leader && gByLeader.get(p.id)) || (p.group_id ? gById.get(p.group_id) : null);
       const leaderNo = g && g.leader_id ? U2N.get(g.leader_id) : null;
       return {
+        /* _gid＝雲端目前把他掛在哪一組。push 要靠它判斷「雲端跟本機對不上」，
+           以及在本機查不到那一組時維持原狀，不要寫成空白。 */
         id: p.student_no, name: p.name, role: p.role, cohort: p.cohort_id || undefined,
-        isLeader: !!p.is_leader, hr: p.hr || {}, _uuid: p.id,
+        isLeader: !!p.is_leader, hr: p.hr || {}, _uuid: p.id, _gid: p.group_id || null,
         ...(p.is_leader && g ? { groupName: g.name } : {}),
         ...(leaderNo ? { leaderId: leaderNo } : {}),
       };
@@ -150,9 +160,12 @@ SYNC.pull = async function () {
     if (add.length) DB.users = DB.users.concat(add);
     this.pending = add.length;
 
-    // 還沒指定組長的小組 → groupPlan
+    /* 畫面上沒有由組長代表出來的小組 → 一律收進 groupPlan（「還沒指定組長
+       的小組」）。不只是 leader_id 空的那些，組長已經離院、或已經不是組長的
+       組也要收進來 —— 本機看不到的組會被 push 當成刪掉。 */
+    const shownG = new Set(activePf.filter(p => p.is_leader && gByLeader.get(p.id)).map(p => gByLeader.get(p.id).id));
     DB.groupPlan = {};
-    gr.data.filter(g => !g.leader_id).forEach(g => (DB.groupPlan[g.cohort_id] ||= []).push(g.name));
+    gr.data.filter(g => !shownG.has(g.id)).forEach(g => (DB.groupPlan[g.cohort_id] ||= []).push(g.name));
 
     // 報名記錄依場次分組，順便把 uuid 換回編號
     const byF = new Map();
@@ -377,14 +390,15 @@ SYNC.drop = function (kind, ids) {
 SYNC.saveGone = function () {
   try {
     localStorage.setItem(GONEK, JSON.stringify({
-      listings: [...this.gone.listings], shifts: [...this.gone.shifts], posts: [...this.gone.posts]
+      listings: [...this.gone.listings], shifts: [...this.gone.shifts],
+      posts: [...this.gone.posts], groups: [...this.gone.groups]
     }));
   } catch (e) { /* 存不下就算了 */ }
 };
 SYNC.loadGone = function () {
   try {
     const o = JSON.parse(localStorage.getItem(GONEK) || '{}');
-    ['listings', 'shifts', 'posts'].forEach(k => (o[k] || []).forEach(id => this.gone[k].add(id)));
+    ['listings', 'shifts', 'posts', 'groups'].forEach(k => (o[k] || []).forEach(id => this.gone[k].add(id)));
   } catch (e) { /* 壞了就當成沒有 */ }
 };
 
@@ -501,12 +515,38 @@ SYNC.push = async function () {
       const curMap = new Map(cur.data.map(g => [key(g), g]));
       const wantMap = new Map(want.map(w => [key(w), w]));
 
+      /* 一、刪除。只認「院長真的按了刪除」登記下來的那幾組。
+         ⚠️ 2026-12-21。原本是拿本機比對推斷：雲端有、本機看不到就刪。那條路
+            會吃掉真資料 —— 刪掉小組，資料庫會把所有組員的 group_id 連帶清成
+            null，等於整組分組直接消失，而且下一台裝置同步時又刪一輪。跟案件、
+            排班、貼文、人員那四次是同一個錯。寧可留著沒人用的空組。 */
+      for (const k of [...SYNC.gone.groups]) {
+        const g = curMap.get(k); if (!g) continue;
+        const r = await c.from('groups').delete().eq('id', g.id);
+        if (r.error) throw new Error('刪小組：' + r.error.message);
+        curMap.delete(k);
+      }
+      if (SYNC.gone.groups.size) { SYNC.gone.groups.clear(); SYNC.saveGone(); }
+
+      /* 二、改名。同一位組長名下的組換了名字，就改那一列的 name。
+         不可以走「刪掉舊的、再開一組新的」—— 組員的 group_id 指著舊那一列，
+         刪掉他們就全部變成未分組。 */
+      const byLeader = new Map([...curMap.values()].filter(g => g.leader_id).map(g => [g.leader_id, g]));
+      for (const w of want) {
+        if (!w.leader || curMap.has(key(w))) continue;
+        const g = byLeader.get(w.leader);
+        if (!g || wantMap.has(key(g))) continue;
+        const r = await c.from('groups').update({ name: w.name, cohort_id: w.cohort_id }).eq('id', g.id);
+        if (r.error) throw new Error('小組改名：' + r.error.message);
+        curMap.delete(key(g)); curMap.set(key(w), { ...g, name: w.name, cohort_id: w.cohort_id });
+      }
+
+      /* 三、新增，四、換組長 */
       const ins = want.filter(w => !curMap.has(key(w))).map(w => ({ cohort_id: w.cohort_id, name: w.name, leader_id: w.leader }));
       if (ins.length) { const r = await c.from('groups').insert(ins); if (r.error) throw new Error('新增小組：' + r.error.message); }
       for (const [k, g] of curMap) {
-        const w = wantMap.get(k);
-        if (!w) { const r = await c.from('groups').delete().eq('id', g.id); if (r.error) throw new Error('刪小組：' + r.error.message); }
-        else if ((g.leader_id || null) !== (w.leader || null)) { const r = await c.from('groups').update({ leader_id: w.leader }).eq('id', g.id); if (r.error) throw new Error('改組長：' + r.error.message); }
+        const w = wantMap.get(k); if (!w) continue;
+        if ((g.leader_id || null) !== (w.leader || null)) { const r = await c.from('groups').update({ leader_id: w.leader }).eq('id', g.id); if (r.error) throw new Error('改組長：' + r.error.message); }
       }
 
       /* 重讀一次，拿到新增那幾組的 id，才能寫 profiles.group_id */
@@ -516,6 +556,17 @@ SYNC.push = async function () {
     }
     const gid = new Map(groupRows.map(g => [key(g), g.id]));
     const leaderGroupName = new Map(now.users.filter(u => u.isLeader && u.groupName).map(u => [u.id, u.groupName]));
+    /* 這個人照本機看應該掛在哪一組。
+       回 null＝本機明確顯示「未分組」，那是真的要清掉。
+       回 undefined＝查不到（小組還沒建好、組長不在這份名單裡、名冊匯入到
+       一半）。⚠️ 這種情況絕對不能寫 null —— 寫下去就是把雲端的分組抹掉，
+       而且抹掉之後本機更看不到，下一輪再抹一次。 */
+    const wantGid = u => {
+      const gname = u.isLeader ? u.groupName : (u.leaderId ? leaderGroupName.get(u.leaderId) : null);
+      if (!gname) return (u.isLeader || u.leaderId) ? undefined : null;
+      if (!u.cohort) return undefined;
+      return gid.get(u.cohort + '\u0000' + gname);
+    };
 
     /* 人員：只送有變的列。沒有 _uuid 的是本機新增但還沒建 auth 帳號的人，
        那種要走 admin-users Edge Function，這裡略過不送。 */
@@ -523,16 +574,24 @@ SYNC.push = async function () {
     const upd = [];
     for (const u of now.users) {
       if (!u._uuid) continue;
-      if (prevById.get(u.id) === JSON.stringify(u)) continue;
       // 不是管理者就只准動自己那一列（學員會改的只有「選擇組長」）
       if (!amAdmin && u._uuid !== myUid) continue;
-      const gname = u.isLeader ? u.groupName : (u.leaderId ? leaderGroupName.get(u.leaderId) : null);
+      const g = wantGid(u);
+      const changed = prevById.get(u.id) !== JSON.stringify(u);
+      /* 本機沒變、但雲端掛的組跟本機看到的對不上 → 補一次，讓掉了的分組自己
+         長回來。只補「補得上去」的（g 有值）；在這裡一律不清成 null，不然
+         本機暫時看不到某一組時，又會把雲端的分組抹掉一輪。 */
+      if (!changed && !(g && g !== (u._gid || null))) continue;
+      const gidNow = g === undefined ? (u._gid || null) : g;
       upd.push({
         id: u._uuid, student_no: u.id, name: u.name, role: u.role,
         cohort_id: u.cohort || null,
-        group_id: (u.cohort && gname) ? (gid.get(u.cohort + '\u0000' + gname) || null) : null,
+        group_id: gidNow,
         is_leader: !!u.isLeader, hr: u.hr || {}, status: 'active',
       });
+      /* 本機與快照一起記起來，不然每次同步都會重送同一列 */
+      u._gid = gidNow;
+      const lu = (DB.users || []).find(x => x._uuid === u._uuid); if (lu) lu._gid = gidNow;
     }
     if (upd.length) {
       if (amAdmin) { const r = await c.from('profiles').upsert(upd); if (r.error) throw new Error('人員：' + r.error.message); }
