@@ -501,6 +501,10 @@ V.folder = r => {
 let fqT = 0;
 INP.fq = el => { UI.fq = el.value; clearTimeout(fqT); fqT = setTimeout(rerender, 250); };
 function postMeta(p) {
+  /* ed 是「編得動這一則」：作者本人，或院長／秘書。
+     編輯、置頂、刪除三顆鈕一起由它決定 —— 之前刪除另外加了 can('admin')，
+     結果助教改得了自己的貼文卻刪不掉，只能發完就留著。資料庫那關本來就
+     放行（posts_own policy 是 for all），擋住的一直只有這顆按鈕。 */
   const ed = can(ME, 'editPost', p);
   /* 作者對不出來時不要顯示「？（已移除）」—— 這些貼文本來就只有該專區的
      人發得了，退而用專區的身分表示，至少是正確的資訊。
@@ -508,7 +512,7 @@ function postMeta(p) {
   const au = IX.u.get(p.by);
   const auCh = au ? sealCh(au) : (ROLES[p.zone] || {}).s || '？';
   const auName = au ? au.name : ((ROLES[p.zone] || {}).n || '已移除');
-  return `<div class="pmeta">${seal(auCh, 'sm')}<span>${esc(auName)}</span><span>${fmtAt(p.at)}${p.edited ? '・已編輯' : ''}</span>${p.cohort !== 'all' ? `<span class="tag">${esc(coName(p.cohort))}</span>` : ''}${ed ? `<button class="lk" data-act="editPost" data-id="${p.id}">編輯</button><button class="lk" data-act="pinPost" data-id="${p.id}">${p.pinned ? '取消置頂' : '置頂'}</button>${can(ME, 'admin') ? `<button class="lk" data-act="delPost" data-id="${p.id}">刪除</button>` : ''}` : ''}</div>`;
+  return `<div class="pmeta">${seal(auCh, 'sm')}<span>${esc(auName)}</span><span>${fmtAt(p.at)}${p.edited ? '・已編輯' : ''}</span>${p.cohort !== 'all' ? `<span class="tag">${esc(coName(p.cohort))}</span>` : ''}${ed ? `<button class="lk" data-act="editPost" data-id="${p.id}">編輯</button><button class="lk" data-act="pinPost" data-id="${p.id}">${p.pinned ? '取消置頂' : '置頂'}</button><button class="lk" data-act="delPost" data-id="${p.id}">刪除</button>` : ''}</div>`;
 }
 function postHTML(p) { return `<article class="post"><h4>${p.pinned ? '<span class="tag red">置頂</span>' : ''}${esc(p.title)}</h4>${p.body ? `<div class="body">${esc(p.body)}</div>` : ''}${postMeta(p)}</article>`; }
 function srcHTML(p) {
