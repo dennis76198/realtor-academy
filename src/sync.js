@@ -381,6 +381,29 @@ const BAKK = 'shizhan-unsynced-bak';    // 被雲端蓋掉之前的最後一份�
 
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
 const GONEK = 'shizhan-sync-gone-v1';
+const RENK  = 'shizhan-group-renames-v1';
+/* 還沒指定組長的小組改名時登記在這裡。
+   ⚠️ 2026-12-27。原本是「把舊名字登記成刪除，再用新名字開一組」。那會刪掉
+      雲端那一列，而 profiles.group_id 是 on delete set null —— 整組組員的
+      分組就跟著被清成空白。改名要用 update，永遠不要經過刪除。 */
+SYNC.renames = [];
+SYNC.renameGroup = function (co, oldName, newName) {
+  if (!co || !oldName || !newName || oldName === newName) return;
+  this.renames = this.renames.filter(r => !(r.co === co && r.to === oldName));
+  this.renames.push({ co, from: oldName, to: newName });
+  this.saveRenames();
+};
+SYNC.saveRenames = function () {
+  try { localStorage.setItem(RENK, JSON.stringify(this.renames)); } catch (e) { /* 存不下就算了 */ }
+};
+SYNC.loadRenames = function () {
+  try { const a = JSON.parse(localStorage.getItem(RENK) || '[]'); if (Array.isArray(a)) this.renames = a; } catch (e) { this.renames = []; }
+};
+/* 使用者又把這一組建回來了 —— 舊的刪除意圖作廢。 */
+SYNC.undrop = function (kind, id) {
+  const set = this.gone[kind]; if (!set) return;
+  if (set.delete(id)) this.saveGone();
+};
 /* 使用者按下刪除時呼叫。存起來，這樣按完馬上重整也不會忘記要刪雲端那一列。 */
 SYNC.drop = function (kind, ids) {
   const set = this.gone[kind]; if (!set) return;
@@ -399,6 +422,7 @@ SYNC.loadGone = function () {
   try {
     const o = JSON.parse(localStorage.getItem(GONEK) || '{}');
     ['listings', 'shifts', 'posts', 'groups'].forEach(k => (o[k] || []).forEach(id => this.gone[k].add(id)));
+    this.loadRenames();
   } catch (e) { /* 壞了就當成沒有 */ }
 };
 
@@ -512,8 +536,26 @@ SYNC.push = async function () {
       Object.entries(now.groupPlan || {}).forEach(([co, names]) =>
         (names || []).forEach(n => { if (!want.some(w => w.cohort_id === co && w.name === n)) want.push({ cohort_id: co, name: n, leader: null }); }));
 
+      /* 〇、先把登記過的改名套下去。用 update，不經過刪除，組員的
+         group_id 指著同一列，所以分組不會掉。 */
+      for (const rn of [...SYNC.renames]) {
+        const g = cur.data.find(x => x.cohort_id === rn.co && x.name === rn.from);
+        if (g) {
+          const r = await c.from('groups').update({ name: rn.to }).eq('id', g.id);
+          if (r.error) throw new Error('小組改名：' + r.error.message);
+          g.name = rn.to;
+        }
+      }
+      if (SYNC.renames.length) { SYNC.renames = []; SYNC.saveRenames(); }
+
       const curMap = new Map(cur.data.map(g => [key(g), g]));
       const wantMap = new Map(want.map(w => [key(w), w]));
+
+      /* ⚠️ 2026-12-27。刪除登記簿存的是「梯次＋組名」，不是那一列的 id。
+         院長刪掉「柏紅組」又建一個同名的回來，舊的刪除意圖會把新的那一組
+         再殺一次 —— 使用者看到的就是「手動加回去，過一陣子又不見了」。
+         現在的名冊說這一組應該存在，那就以現在的為準，把過期的意圖丟掉。 */
+      for (const k of [...SYNC.gone.groups]) if (wantMap.has(k)) SYNC.gone.groups.delete(k);
 
       /* 一、刪除。只認「院長真的按了刪除」登記下來的那幾組。
          ⚠️ 2026-12-21。原本是拿本機比對推斷：雲端有、本機看不到就刪。那條路
@@ -563,7 +605,13 @@ SYNC.push = async function () {
        而且抹掉之後本機更看不到，下一輪再抹一次。 */
     const wantGid = u => {
       const gname = u.isLeader ? u.groupName : (u.leaderId ? leaderGroupName.get(u.leaderId) : null);
-      if (!gname) return (u.isLeader || u.leaderId) ? undefined : null;
+      /* ⚠️ 2026-12-27。本機查不到這個人的組，不等於他沒有組。
+         可能是小組那一列的 leader_id 是空的、組長離院、pull 到一半。
+         原本這裡會回 null，等於把雲端的分組抹掉 —— 抹掉之後本機更看不到，
+         下一輪再抹一次，一路滾成整梯都沒有分組。這是「從缺席推論刪除」
+         在這個專案的第六次。
+         現在只有 _ungroup（院長真的把他選成「未分組」）才寫 null。 */
+      if (!gname) return u._ungroup ? null : undefined;
       if (!u.cohort) return undefined;
       return gid.get(u.cohort + '\u0000' + gname);
     };
@@ -593,6 +641,7 @@ SYNC.push = async function () {
       u._gid = gidNow;
       const lu = (DB.users || []).find(x => x._uuid === u._uuid); if (lu) lu._gid = gidNow;
     }
+    const pushed = upd.map(x => x.id);
     if (upd.length) {
       if (amAdmin) { const r = await c.from('profiles').upsert(upd); if (r.error) throw new Error('人員：' + r.error.message); }
       else {
@@ -601,6 +650,10 @@ SYNC.push = async function () {
         const r = await c.from('profiles').update({ name: m.name, group_id: m.group_id }).eq('id', m.id);
         if (r.error) throw new Error('我的資料：' + r.error.message);
       }
+      /* 「設為未分組」已經送到雲端了，意圖收掉。留著的話，下一次同步
+         又會把它當成新的指令再送一次。 */
+      const sent = new Set(pushed);
+      [...now.users, ...(DB.users || [])].forEach(u => { if (u._uuid && sent.has(u._uuid)) delete u._ungroup; });
     }
 
     /* 刪除 profiles 只認「使用者明確按了移除」這件事。

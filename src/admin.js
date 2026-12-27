@@ -122,7 +122,13 @@ CHG.uRole = async el => {
   u.role = r; save(); render(); toast(`${u.name} 已改為${ROLES[r].n}`);
   if (u === ME && route() !== location.hash.slice(1)) location.hash = 'home';
 };
-function dropLeader(u) { if (!u || !u.id) return; DB.users.forEach(m => { if (m.leaderId === u.id) m.leaderId = null; }); u.isLeader = false; delete u.groupName; }
+/* 取消組長。組員會變成未分組 —— 這是使用者明確要的，所以蓋上 _ungroup，
+   同步才敢把雲端的 group_id 清掉。沒有這個記號的「看不到組」一律維持原狀。 */
+function dropLeader(u) {
+  if (!u || !u.id) return;
+  DB.users.forEach(m => { if (m.leaderId === u.id) { m.leaderId = null; m._ungroup = true; } });
+  u.isLeader = false; u._ungroup = true; delete u.groupName;
+}
 const planOf = co => (DB.groupPlan[co] || (DB.groupPlan[co] = []));
 const groupNamesOf = co => [...leadersOf(co).map(l => l.groupName), ...(DB.groupPlan[co] || [])];
 function unplan(co, name) { const a = DB.groupPlan[co]; const i = a ? a.indexOf(name) : -1; if (i >= 0) a.splice(i, 1); }
@@ -145,11 +151,17 @@ ACT.pickG = el => { const f = el.closest('form'); f.g.value = el.dataset.v; };
 FORMS.mkLeader = f => {
   const u = IX.u.get(f.id.value), g = f.g.value.trim();
   if (leadersOf(u.cohort).some(l => l.groupName === g && l.id !== u.id)) return toast(`${coName(u.cohort)}已經有「${g}」了，換一個組名`);
-  u.isLeader = true; u.groupName = g; u.leaderId = u.id; unplan(u.cohort, g);
+  u.isLeader = true; u.groupName = g; u.leaderId = u.id; delete u._ungroup; unplan(u.cohort, g);
+  SYNC.undrop('groups', u.cohort + '\u0000' + g);
   save(); closeModal(); render(); toast(`${u.name} 成為 ${g} 的組長`);
 };
-CHG.uCo = async el => { const u = U(el); if (u.isLeader && !(await askConfirm(`${esc(u.name)} 是組長，換梯次會一起移動「${esc(u.groupName)}」的組員嗎？選「取消」則不變更。`, '一起移動', false))) { render(); return; } const old = u.id; u.cohort = el.value; if (u.isLeader) DB.users.forEach(m => { if (m.leaderId === old) m.cohort = el.value; }); else u.leaderId = null; DB.listings.forEach(l => { const o = IX.u.get(l.uid); if (o) l.cohort = o.cohort; }); save(); render(); };
-CHG.uGrp = el => { const u = U(el); u.leaderId = el.value || null; save(); toast(el.value ? `已分到 ${IX.u.get(el.value).groupName}` : '已設為未分組'); };
+CHG.uCo = async el => { const u = U(el); if (u.isLeader && !(await askConfirm(`${esc(u.name)} 是組長，換梯次會一起移動「${esc(u.groupName)}」的組員嗎？選「取消」則不變更。`, '一起移動', false))) { render(); return; } const old = u.id; u.cohort = el.value; if (u.isLeader) DB.users.forEach(m => { if (m.leaderId === old) m.cohort = el.value; }); else { u.leaderId = null; u._ungroup = true; } DB.listings.forEach(l => { const o = IX.u.get(l.uid); if (o) l.cohort = o.cohort; }); save(); render(); };
+CHG.uGrp = el => {
+  const u = U(el);
+  u.leaderId = el.value || null;
+  if (el.value) delete u._ungroup; else u._ungroup = true;
+  save(); toast(el.value ? `已分到 ${IX.u.get(el.value).groupName}` : '已設為未分組');
+};
 ACT.resetPw = el => { const u = U(el); modal('重設密碼', `<form data-form="rpw" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}（${esc(u.id)}）</p><label class="f">新密碼<input name="pw" id="rpwI" minlength="6" placeholder="至少 6 個字；留空＝系統配發隨機密碼"></label>
    <p class="mute" style="font-size:13px;margin:-4px 0 0">長度下限由 Supabase 決定（Authentication → Sign In / Providers → Minimum password length）。被退回時下面會顯示它要求幾個字。</p><div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">重設</button></div></form>`); };
 /* ⚠️ 這裡原本只改 u.pw —— 那是示範模式用的本機欄位，雲端的密碼
@@ -292,7 +304,9 @@ function adCohorts() {
 FORMS.addG = f => {
   const co = f.co.value, g = f.g.value.trim(); if (!g) return;
   if (groupNamesOf(co).includes(g)) return toast(`${coName(co)}已經有「${g}」了`);
-  planOf(co).push(g); save(); render(); toast(`已新增「${g}」，記得指定組長`); $('#addG-' + co)?.focus();
+  planOf(co).push(g);
+  SYNC.undrop('groups', co + '\u0000' + g);   // 又要這一組了，舊的刪除意圖作廢
+  save(); render(); toast(`已新增「${g}」，記得指定組長`); $('#addG-' + co)?.focus();
 };
 CHG.setGL = async el => {
   const co = el.dataset.co, g = el.dataset.g, v = el.value, cur = leadersOf(co).find(l => l.groupName === g);
@@ -317,7 +331,15 @@ FORMS.rnG = f => {
   /* 有組長的組，同步那邊會比對組長、直接改雲端那一列的名字（組員的 group_id
      指著那一列，不能用「刪掉舊的、開一組新的」）。沒有組長的組本來就沒有組員，
      改名就把舊名字登記成要刪，不然雲端會留一個空殼。 */
-  if (l) l.groupName = g; else { const a = planOf(co), i = a.indexOf(old); if (i >= 0) a[i] = g; SYNC.drop('groups', co + '\u0000' + old); }
+  /* 沒有組長的組也可能已經有組員（組長離院、或匯入時先建了組）。
+     改名一律用改名，不要刪掉再開一組 —— 刪掉雲端那一列，組員的
+     group_id 會被連帶清空。 */
+  if (l) l.groupName = g;
+  else {
+    const a = planOf(co), i = a.indexOf(old); if (i >= 0) a[i] = g;
+    SYNC.renameGroup(co, old, g);
+    SYNC.undrop('groups', co + '\u0000' + old);
+  }
   save(); closeModal(); render(); toast('已改名');
 };
 ACT.delG = async el => {
