@@ -383,6 +383,7 @@ const amStaffNow = () => amAdminNow() || (!!ME && ME.role === 'ta');
    換個名字，舊的那份自然失效，所有裝置都從乾淨的狀態重新開始。 */
 const SNAPK = 'shizhan-sync-snap-v2';   // 上次同步成功時的樣子
 const BAKK = 'shizhan-unsynced-bak';    // 被雲端蓋掉之前的最後一份本機資料
+const BAKRICH = 'shizhan-bak-rich-v1';  // 歷來「東西最多」的那一份，不被變少的版本覆寫
 
 /* ---------- 快照：只記有上雲的那幾塊 ---------- */
 const GONEK = 'shizhan-sync-gone-v1';
@@ -465,10 +466,37 @@ SYNC.hasUnsynced = function () {
   if (!this._snap) return false;
   return JSON.stringify(this._snap) !== JSON.stringify(this.snapshot());
 };
-/* 要被雲端蓋掉之前，先把本機這份留一份 —— 推不上去的時候這是唯一的退路 */
+/* 每一份快照「有多少東西」。用來判斷新的備份是不是比舊的少。 */
+SYNC.bulk = function (db) {
+  const n = a => (a || []).length;
+  return {
+    users: n(db.users), listings: n(db.listings), shifts: n(db.shifts), posts: n(db.posts),
+    courses: n(db.courses), library: n(db.library), cohorts: n(db.cohorts),
+    signups: (db.lic || []).reduce((a, x) => a + n(x.signups), 0),
+    regs: (db.lic || []).reduce((a, x) => a + Object.keys(x.reg || {}).length, 0),
+    attend: Object.values(db.attend || {}).reduce((a, m) => a + Object.keys(m || {}).length, 0),
+    logs: Object.values((db.intern || {}).logs || {}).reduce((a, m) => a + Object.keys(m || {}).length, 0)
+  };
+};
+/* 要被雲端蓋掉之前，先把本機這份留一份 —— 推不上去的時候這是唯一的退路。
+   ⚠️ 2026-12-28。這份備份本來每次登入就覆寫一次。營業員課程的報名整批
+      消失之後想拿它救回來，才發現唯一的那份早就被「消失後的狀態」蓋掉了
+      —— 資料出事通常要過幾天才會被發現，那時候備份已經沒有價值。
+      所以分成兩格：
+        BAKK     最近一次登入前的樣子（原本的用途，推不上去時的退路）
+        BAKRICH  「東西最多」的那一份。新的只要有任何一類比它少就不覆寫。
+      少掉的那次才是要救的那次，它得留下來。 */
 SYNC.backup = function (why) {
+  const db = this.snapshot();
+  const rec = JSON.stringify({ at: new Date().toISOString(), why, db });
+  try { localStorage.setItem(BAKK, rec); } catch (e) { /* 存不下就算了 */ }
   try {
-    localStorage.setItem(BAKK, JSON.stringify({ at: new Date().toISOString(), why, db: this.snapshot() }));
+    const cur = JSON.parse(localStorage.getItem(BAKRICH) || 'null');
+    if (cur && cur.db) {
+      const a = this.bulk(cur.db), b = this.bulk(db);
+      if (Object.keys(a).some(k => b[k] < a[k])) return;   // 有東西變少，舊的那份留著
+    }
+    localStorage.setItem(BAKRICH, rec);
   } catch (e) { /* 存不下就算了 */ }
 };
 

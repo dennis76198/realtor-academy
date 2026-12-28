@@ -692,8 +692,16 @@ function adPerm() {
 /* 被雲端蓋掉之前留下的那一份。比對目前的資料，把少掉的補回來。
    只補「雲端沒有、備份裡有」的，不動已經存在的東西。 */
 function bakInfo() {
+  /* 兩份都看：最近一次登入前的，以及歷來東西最多的那一份。
+     哪一份補得回比較多就用哪一份 —— 資料出事往往過幾天才發現。 */
+  const a = bakOne('shizhan-unsynced-bak'), b = bakOne('shizhan-bak-rich-v1');
+  if (!a) return b;
+  if (!b) return a;
+  return b.n > a.n ? b : a;
+}
+function bakOne(key) {
   try {
-    const raw = localStorage.getItem('shizhan-unsynced-bak'); if (!raw) return null;
+    const raw = localStorage.getItem(key); if (!raw) return null;
     const b = JSON.parse(raw); if (!b || !b.db) return null;
     const miss = { listings: [], shifts: [], posts: [], logs: [], signups: [] };
     const has = (arr, id) => (arr || []).some(x => x.id === id);
@@ -742,7 +750,7 @@ ACT.bakRestore = async () => {
 };
 ACT.bakDrop = async () => {
   if (!(await askConfirm('刪掉這份備份？確認資料都正常之後再刪。', '刪掉備份'))) return;
-  try { localStorage.removeItem('shizhan-unsynced-bak'); } catch (e) { /* */ }
+  try { localStorage.removeItem('shizhan-unsynced-bak'); localStorage.removeItem('shizhan-bak-rich-v1'); } catch (e) { /* */ }
   render(); toast('已刪除備份');
 };
 
