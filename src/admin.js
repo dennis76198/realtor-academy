@@ -75,7 +75,7 @@ function adPeople() {
        ? `<input class="nm" value="${esc(u.name)}" data-chg="uName" data-id="${esc(u.id)}" aria-label="${esc(u.id)} 的姓名" style="width:7em">`
        : esc(u.name)}${u.phone ? `<br><span class="mute" style="font-size:13px">${esc(u.phone)}</span>` : ''}</td>
      <td><select aria-label="${esc(u.name)} 的身分" data-chg="uRole" data-id="${esc(u.id)}"${dis} style="min-width:7em">${(ed ? roles : ROLE_ORDER).map(r => opt(r, ROLES[r].n, u.role)).join('')}</select></td>
-     <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? (esc(u.groupName) || '（還沒有組名）') : '設為組長'}</label>` : '<span class="mute">—</span>'}</td>
+     <td>${st ? `<label class="ck"><input type="checkbox" data-chg="uLeader" data-id="${esc(u.id)}"${u.isLeader ? ' checked' : ''}${dis}>${u.isLeader ? (esc(u.groupName) || '（還沒有組名）') : '設為組長'}</label>${u.isLeader && !u.groupName ? `<button class="lk" data-act="nameG" data-id="${esc(u.id)}">命名</button>` : ''}` : '<span class="mute">—</span>'}</td>
      <td>${st ? (can(ME, 'admin')
       ? `<select aria-label="${esc(u.name)} 的實習師父" data-chg="ipMentor" data-id="${esc(u.id)}" style="min-width:7em">${opt('', '未指定', ipMentorOf(u.id))}${DB.users.filter(x => x.role === 'ta' || x.role === 'dean' || x.role === 'secretary').map(x => opt(x.id, x.name, ipMentorOf(u.id))).join('')}</select>`
       : `<span class="mute">${esc(ipMentorOf(u.id) ? uName(ipMentorOf(u.id)) : '—')}</span>`) : '<span class="mute">—</span>'}</td>
@@ -130,30 +130,53 @@ function dropLeader(u) {
   u.isLeader = false; u._ungroup = true; delete u.groupName;
 }
 const planOf = co => (DB.groupPlan[co] || (DB.groupPlan[co] = []));
-const groupNamesOf = co => [...leadersOf(co).map(l => l.groupName), ...(DB.groupPlan[co] || [])];
+const groupNamesOf = co => [...leadersOf(co).map(l => l.groupName), ...(DB.groupPlan[co] || [])].filter(Boolean);
 function unplan(co, name) { const a = DB.groupPlan[co]; const i = a ? a.indexOf(name) : -1; if (i >= 0) a.splice(i, 1); }
+/* 組長的命名視窗。設為組長、以及「已經是組長但組名掉了」兩邊共用。
+   ⚠️ 2026-12-28。分組毀掉之後，後台留下 5 位「是組長、但沒有組名」的人，
+      而畫面沒有任何一條路可以替他們命名：人員那欄的勾已經打上了，再點是
+      取消組長；小組管理那張表的「改名」帶的是空字串，按了什麼都不會發生。
+      結果使用者看到的是「連重新設定都設不回去」。能壞就要能修。 */
+function leaderModal(u, mode) {
+  const plan = DB.groupPlan[u.cohort] || [];
+  const title = mode === 'name' ? '替這一組命名' : '設為組長';
+  const ov = modal(title, `<form data-form="mkLeader" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}・${esc(coName(u.cohort))}</p>
+     ${plan.length ? `<div><b style="font-size:14px">${esc(coName(u.cohort))}設定好、還沒有組長的小組</b><div class="pres" style="margin-top:6px">${plan.map(n => `<button type="button" class="chip" data-act="pickG" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''}
+     <label class="f">帶哪一組<span>${plan.length ? '點上面的組名，或自己輸入新組名' : '這一梯還沒有預設組名，可以直接輸入，或先到「梯次與分組」設定'}</span><input name="g" id="mkG" required value="${esc(plan[0] || (u.name.length > 1 ? u.name.slice(1) : u.name) + '組')}" autocomplete="off"></label>
+     <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">${title}</button></div></form>`, { onClose: render });
+  ov.querySelector('[data-act=closeModal]').addEventListener('click', () => setTimeout(render, 0));
+}
+/* 已經是組長、但組名掉了 —— 直接開命名視窗，不要先取消組長再設一次
+   （那會順手把組員的 leaderId 清掉）。 */
+ACT.nameG = el => { const u = IX.u.get(el.dataset.id); if (u) leaderModal(u, 'name'); };
+
 CHG.uLeader = async el => {
   const u = U(el);
   if (el.checked) {
-    const plan = DB.groupPlan[u.cohort] || [];
-    const ov = modal('設為組長', `<form data-form="mkLeader" style="display:grid;gap:12px"><input type="hidden" name="id" value="${esc(u.id)}"><p>${esc(u.name)}・${esc(coName(u.cohort))}</p>
-     ${plan.length ? `<div><b style="font-size:14px">${esc(coName(u.cohort))}設定好、還沒有組長的小組</b><div class="pres" style="margin-top:6px">${plan.map(n => `<button type="button" class="chip" data-act="pickG" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''}
-     <label class="f">帶哪一組<span>${plan.length ? '點上面的組名，或自己輸入新組名' : '這一梯還沒有預設組名，可以直接輸入，或先到「梯次與分組」設定'}</span><input name="g" id="mkG" required value="${esc(plan[0] || u.name[0] + '組')}" autocomplete="off"></label>
-     <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">設為組長</button></div></form>`, { onClose: render });
-    ov.querySelector('[data-act=closeModal]').addEventListener('click', () => setTimeout(render, 0));
+    leaderModal(u, 'make');
   } else {
     const n = studentsOf({ leader: u.id }).length - 1;
-    if (await askConfirm(`取消 ${esc(u.name)} 的組長身分？「${esc(u.groupName)}」會保留組名${n > 0 ? `，${n} 位組員會變成未分組` : ''}。`, '取消組長')) { const g = u.groupName; dropLeader(u); u.leaderId = null; planOf(u.cohort).push(g); save(); toast('已取消組長'); }
+    if (await askConfirm(`取消 ${esc(u.name)} 的組長身分？「${esc(u.groupName)}」會保留組名${n > 0 ? `，${n} 位組員會變成未分組` : ''}。`, '取消組長')) {
+      const g = u.groupName;
+      dropLeader(u); u.leaderId = null;
+      /* ⚠️ 組名可能是空的（分組毀掉之後就是這樣）。push(undefined) 會讓
+         groupPlan 長出一個沒有名字的組，下一次同步 insert 會撞 not null，
+         整批推送跟著失敗 —— 連不相干的改動都送不出去。 */
+      if (g) planOf(u.cohort).push(g);
+      save(); toast('已取消組長');
+    }
     render();
   }
 };
 ACT.pickG = el => { const f = el.closest('form'); f.g.value = el.dataset.v; };
 FORMS.mkLeader = f => {
   const u = IX.u.get(f.id.value), g = f.g.value.trim();
+  const was = u.isLeader && u.groupName;   // 本來就有組名＝這次是改名，不是新設組長
   if (leadersOf(u.cohort).some(l => l.groupName === g && l.id !== u.id)) return toast(`${coName(u.cohort)}已經有「${g}」了，換一個組名`);
   u.isLeader = true; u.groupName = g; u.leaderId = u.id; delete u._ungroup; unplan(u.cohort, g);
   SYNC.undrop('groups', u.cohort + '\u0000' + g);
-  save(); closeModal(); render(); toast(`${u.name} 成為 ${g} 的組長`);
+  save(); closeModal(); render();
+  toast(was ? `已改名為「${g}」` : `${u.name} 成為 ${g} 的組長`);
 };
 CHG.uCo = async el => { const u = U(el); if (u.isLeader && !(await askConfirm(`${esc(u.name)} 是組長，換梯次會一起移動「${esc(u.groupName)}」的組員嗎？選「取消」則不變更。`, '一起移動', false))) { render(); return; } const old = u.id; u.cohort = el.value; if (u.isLeader) DB.users.forEach(m => { if (m.leaderId === old) m.cohort = el.value; }); else { u.leaderId = null; u._ungroup = true; } DB.listings.forEach(l => { const o = IX.u.get(l.uid); if (o) l.cohort = o.cohort; }); save(); render(); };
 CHG.uGrp = el => {
@@ -293,7 +316,9 @@ function adCohorts() {
     const cand = st.filter(u => !u.isLeader).sort((a, b) => a.name.localeCompare(b.name));
     const sel = (cur, g) => `<select aria-label="${esc(g)} 的組長" data-chg="setGL" data-co="${c.id}" data-g="${esc(g)}" style="min-width:10em">${opt('', '尚未指定組長', cur ? cur.id : '')}${cur ? opt(cur.id, cur.name, cur.id) : ''}${cand.map(u => opt(u.id, `${u.name}（${u.leaderId ? grpName(u) : '未分組'}）`, '')).join('')}</select>`;
     const btns = g => `<button class="btn sm ghost" data-act="renameG" data-co="${c.id}" data-g="${esc(g)}">改名</button><button class="btn sm ghost danger" data-act="delG" data-co="${c.id}" data-g="${esc(g)}">刪除</button>`;
-    const rows = ls.map(l => { const m = studentsOf({ leader: l.id }); return `<tr><td class="nw"><b>${esc(l.groupName)}</b></td><td>${sel(l, l.groupName)}</td><td class="num">${m.length}</td><td style="font-size:14px">${m.filter(x => x !== l).map(x => esc(x.name)).join('、') || '<span class="mute">還沒有組員</span>'}</td><td class="nw">${btns(l.groupName)}</td></tr>`; }).join('')
+    /* 組名可能是空的。空的時候「改名」「刪除」帶的是空字串，按下去配不到
+       任何一組，等於兩顆死鈕 —— 改成只給「命名」這一條真的走得通的路。 */
+    const rows = ls.map(l => { const m = studentsOf({ leader: l.id }); const named = !!l.groupName; return `<tr><td class="nw">${named ? `<b>${esc(l.groupName)}</b>` : '<span class="mute">（還沒有組名）</span>'}</td><td>${sel(l, l.groupName)}</td><td class="num">${m.length}</td><td style="font-size:14px">${m.filter(x => x !== l).map(x => esc(x.name)).join('、') || '<span class="mute">還沒有組員</span>'}</td><td class="nw">${named ? btns(l.groupName) : `<button class="btn sm ghost" data-act="nameG" data-id="${esc(l.id)}">命名</button>`}</td></tr>`; }).join('')
       + plan.map(g => `<tr><td class="nw"><b>${esc(g)}</b></td><td>${sel(null, g)}</td><td class="num">0</td><td class="mute" style="font-size:14px">指定組長後，學員才選得到這一組</td><td class="nw">${btns(g)}</td></tr>`).join('')
       + (un.length ? `<tr><td class="mute">未分組</td><td></td><td class="num">${un.length}</td><td style="font-size:14px">${un.map(x => esc(x.name)).join('、')}</td><td class="nw"><button class="btn sm" data-act="assignUn" data-co="${c.id}">指派小組</button></td></tr>` : '');
     return `<section class="card"><div class="row">${seal(c.name[1], 'fill')}<div><h3 style="font:700 20px/1.2 'Noto Serif TC',serif">${esc(c.name)}</h3><span class="mute" style="font-size:14px">${md(c.start)}–${md(c.end)}・${st.length} 位學員・${ls.length + plan.length} 組${plan.length ? `（${plan.length} 組還沒組長）` : ''}${un.length ? `・<b class="t-hot">${un.length} 人未分組</b>` : ''}</span></div><button class="btn sm ghost" style="margin-left:auto" data-act="editCo" data-id="${c.id}">編輯梯次</button><button class="btn sm ghost danger" data-act="delCo" data-id="${c.id}">刪除梯次</button></div>

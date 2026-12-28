@@ -533,8 +533,11 @@ SYNC.push = async function () {
       const want = [];
       now.users.filter(u => u.isLeader && u.groupName && u.cohort)
         .forEach(u => want.push({ cohort_id: u.cohort, name: u.groupName, leader: N2U.get(u.id) || null }));
+      /* ⚠️ 2026-12-28。groupPlan 裡可能混進空的名字（取消一個沒有組名的
+         組長就會）。空名字 insert 進 groups 會撞 not null，整批推送失敗，
+         連不相干的改動都送不出去。這裡擋掉，不要讓一個壞值癱瘓整個同步。 */
       Object.entries(now.groupPlan || {}).forEach(([co, names]) =>
-        (names || []).forEach(n => { if (!want.some(w => w.cohort_id === co && w.name === n)) want.push({ cohort_id: co, name: n, leader: null }); }));
+        (names || []).forEach(n => { if (n && !want.some(w => w.cohort_id === co && w.name === n)) want.push({ cohort_id: co, name: n, leader: null }); }));
 
       /* 〇、先把登記過的改名套下去。用 update，不經過刪除，組員的
          group_id 指著同一列，所以分組不會掉。 */
