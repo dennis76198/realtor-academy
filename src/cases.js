@@ -120,13 +120,45 @@ function caseForm(l, pre = {}) {
    <label class="f">格局<input name="layout" value="${esc(v.layout || '')}" placeholder="3房2廳2衛"></label>
    <label class="f">坪數<input name="size" type="number" min="0" step="any" value="${esc(v.size ?? '')}"></label>
    <label class="f">發文日期<input name="posted" type="date" required value="${esc(v.posted || TODAY_S)}" max="${TODAY_S}"></label>
-   <label class="f">案源<select name="source">${opt('own', '自己開發', v.source)}${srcs.map(p => opt(p.id, `${p.zone === 'dean' ? '院長' : '助教'}案源：${p.title}`, v.source)).join('')}</select></label></div>
+   <label class="f">案源<select name="source" data-chg="caseSrc">${opt('own', '自己開發', v.source)}${srcs.map(p => opt(p.id, `${p.zone === 'dean' ? '院長' : '助教'}案源：${p.title}`, v.source)).join('')}</select><span id="cfSrcHint">${srcHintHTML(v.source)}</span></label></div>
    <fieldset style="border:0;padding:0;margin:0"><legend style="font-size:14px;font-weight:600;margin-bottom:4px">發在哪些平台</legend><div class="row">${CHANNELS.map(c => `<label class="ck"><input type="checkbox" name="ch" value="${c}"${(v.channels || []).includes(c) ? ' checked' : ''}>${c}</label>`).join('')}</div></fieldset>
    <div class="grid2"><label class="f">發文則數<span>同一案發到 5 個社團就是 5 則</span><input name="posts" type="number" min="1" required value="${esc(v.posts ?? 1)}"></label>
    <label class="f">貼文連結<span>選填，需以 https:// 開頭</span><input name="url" type="url" value="${esc(v.url || '')}" placeholder="https://"></label></div>
    <label class="f">貼文內容<span>把發出去的文案貼上來，方便院長和助教回饋</span><textarea name="text" rows="5">${esc(v.text || '')}</textarea></label>
    <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">${l ? '儲存' : '新增案件'}</button></div></form>`;
 }
+/* 選了案源，就把那間房子的資料帶進來。
+   案源貼文本來就存著縣市、區域、類型、總價、格局、坪數（放案源時填的），
+   讓人照著卡片再抄一次，只是多一次抄錯的機會。
+   規則：縣市、區域、類型是下拉選單，沒有「空白」可言，一律跟著案源走；
+   案名、總價、格局、坪數只補還沒填的，已經打過字的不動，並且在提示裡
+   點名是哪幾欄沒有動 —— 不然使用者會以為系統漏帶。 */
+function srcHintHTML(id) {
+  const p = id && id !== 'own' ? IX.p.get(id) : null;
+  const lk = p && safeUrl(p.src?.link);
+  return lk ? `<a href="${esc(lk)}" target="_blank" rel="noopener">看物件資料</a>` : '';
+}
+CHG.caseSrc = el => {
+  const f = el.closest('form'), p = el.value && el.value !== 'own' ? IX.p.get(el.value) : null, s = p?.src;
+  const hint = document.getElementById('cfSrcHint');
+  if (hint) hint.innerHTML = srcHintHTML(el.value);
+  if (!f || !s) return;
+  const kept = [];
+  const pick = (name, val) => { const q = f.elements[name]; if (!q || !val || ![...q.options].some(o => o.value === val)) return false; q.value = val; return true; };
+  if (pick('city', s.city)) { CHG.city(f.elements.city); pick('district', s.district); }
+  pick('type', s.type);
+  const put = (name, val, lab) => {
+    const q = f.elements[name];
+    if (!q || val === '' || val === null || val === undefined || val === 0) return;
+    if (String(q.value).trim()) { if (String(q.value).trim() !== String(val)) kept.push(lab); return; }
+    q.value = val;
+  };
+  put('title', p.title, '案名');
+  put('price', s.price, '總價');
+  put('layout', s.layout, '格局');
+  put('size', s.size, '坪數');
+  toast(`已帶入「${p.title}」的物件資料${kept.length ? `。${kept.join('、')}你已經填過，沒有動` : '，可以再修改'}`);
+};
 ACT.newCase = () => modal('新增案件', caseForm(null, { channels: ['591', 'FB社團'] }), { wide: true });
 ACT.editCase = el => modal('編輯案件', caseForm(IX.l.get(el.dataset.id)), { wide: true });
 ACT.src2case = el => {
