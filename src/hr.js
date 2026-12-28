@@ -385,12 +385,61 @@ function vLic() {
   const ss = stu ? licSorted().filter(s => !licOver(s) || (s.signups || []).includes(ME.id)) : licSorted();                       // 幹部是開課的人，不報名，只看名單
   const mine = ss.filter(s => (s.signups || []).includes(ME.id));
   if (!ss.length) return `<p class="mute">${stu ? '秘書還沒開放營業員課程的報名場次。' : '還沒有場次。到「後台管理 → 營業員課程」新增。'}</p>`;
-  if (!stu) return `<p class="mute" style="font-size:14px;margin-bottom:12px">以下是學員看到的報名狀況。要新增或修改場次請到「後台管理 → 營業員課程」。</p>
-   <div class="grid2" style="align-items:start">${ss.map(s => `<section class="card">
+
+  /* 考完的場次收進月份子夾，預設收起來。
+     這一頁要回答的是「現在可以報哪一場」。一年下來會累積幾十場，全部攤在
+     同一面牆上，正在開放報名的那幾場就被淹掉了。後台那張表本來就是這樣
+     收的，兩邊一致。 */
+  const live = ss.filter(x => !licOver(x));
+  const over = ss.filter(licOver).sort((a, b) => licEndS(b).localeCompare(licEndS(a)));
+  const mons = [];
+  over.forEach(x => {
+    const m = licEndS(x).slice(0, 7);
+    const last = mons[mons.length - 1];
+    if (last && last.m === m) last.list.push(x); else mons.push({ m, list: [x] });
+  });
+  const grid = (list, card) => `<div class="grid2" style="align-items:start">${list.map(card).join('')}</div>`;
+  const folders = card => mons.map(({ m, list }) => {
+    const k = 'vlm' + m, open = !!UI.open[k];
+    return `<div style="margin-top:16px"><button class="exp" data-act="rowOpen" data-k="${k}" aria-expanded="${open}">${open ? '−' : '+'} ${esc(mLabel(m))}</button><span class="mute" style="font-size:13px"> 已結束 ${list.length} 場・報名 ${list.reduce((a, x) => a + (x.signups || []).length, 0)} 人次</span>${open ? grid(list, card) : ''}</div>`;
+  }).join('');
+
+  if (!stu) {
+    const card = s => `<section class="card">
       <b style="font-size:16px">${esc(s.title)}</b>
       <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}<br>考試 ${licExam(s) ? esc(licExam(s)) : '日期未定'}</div>
       <div style="font-size:14px;margin-top:10px">已報名 <b>${(s.signups || []).length}</b>${s.cap > 0 ? ` / ${s.cap}` : ' 人'}${(s.signups || []).length ? '：' + s.signups.map(id => esc(uName(id))).join('、') : ''}</div>
-    </section>`).join('')}</div>`;
+    </section>`;
+    return `<p class="mute" style="font-size:14px;margin-bottom:12px">以下是學員看到的報名狀況。要新增或修改場次請到「後台管理 → 營業員課程」。</p>
+   ${live.length ? grid(live, card) : '<p class="mute">目前沒有尚未開課的場次。'
+      + (over.length ? '考完的收在下面，點開還是看得到報名名單。' : '') + '</p>'}
+   ${folders(card)}`;
+  }
+
+  const card = s => {
+    const on = (s.signups || []).includes(ME.id);
+    const n = (s.signups || []).length;
+    const okCo = licOpenTo(s, ME);
+    const over2 = licOver(s);
+    const full = licFull(s) && !on;
+    /* 秘書代為報名的人在名單上，卻還沒填報名表。這一格一定要顯眼 ——
+       他沒填，名冊就送不出去，而他自己完全不會知道。 */
+    const noReg = on && !licRegOf(s, ME.id) && !over2;
+    return `<section class="card${on ? ' lic-on' : ''}">
+      <div class="row" style="justify-content:space-between;align-items:start">
+        <div><b style="font-size:16px">${esc(s.title)}</b>
+          <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}<br>${esc(licCoLabel(s))}</div>
+          <div style="font-size:14px;margin-top:6px">考試 ${licExam(s) ? `<b>${esc(licExam(s))}</b>` : '<span class="mute">日期未定</span>'}</div>
+          ${s.note ? `<div style="font-size:14px;margin-top:6px">${esc(s.note)}</div>` : ''}</div>
+        ${over2 ? '<span class="tag">已結束</span>' : noReg ? '<span class="tag" style="border-color:var(--hot);color:var(--hot);font-weight:700">還沒填報名表</span>' : on ? '<span class="tag ok">已報名</span>' : !okCo ? '<span class="tag">非本梯場次</span>' : full ? '<span class="tag">額滿</span>' : ''}
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:space-between">
+        <span class="mute" style="font-size:14px">已報名 ${n}${s.cap > 0 ? ` / ${s.cap}` : ' 人'}</span>
+        <span class="row" style="gap:6px">${on
+      ? `<span class="${noReg ? 't-hot' : 'mute'}" style="font-size:13px">${over2 ? '這一場已經結束' : noReg ? '秘書已經幫你列進名單，請補填報名表' : '要取消請洽秘書'}</span>${over2 ? '' : `<button class="btn sm ${noReg ? 'pri' : ''}" data-act="licRegEdit" data-id="${s.id}">${noReg ? '填寫報名表' : '修改我的資料'}</button>`}`
+      : `<button class="btn sm pri" data-act="licJoin" data-id="${s.id}"${(full || !okCo || over2) ? ' disabled' : ''}>${over2 ? '已結束' : !okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button>`}</span>
+      </div></section>`;
+  };
 
   return `<p class="mute" style="font-size:14px;margin-bottom:12px">${mine.length
     ? `你已報名 <b>${mine.length}</b> 個場次：${mine.map(s => esc(s.title) + '（' + licDaysShort(s) + '）').join('、')}。要改場次或取消，請洽秘書。${(() => {
@@ -398,100 +447,23 @@ function vLic() {
       return nr.length ? `<br><b class="t-hot">其中 ${nr.length} 個場次還沒填報名表，名冊要靠它送件，請點下面的「填寫報名表」補齊。</b>` : '';
     })()}`
     : '挑一個方便的時段報名。<b>送出後不能自己取消</b>，要調整請洽秘書。'}</p>
-   <div class="grid2" style="align-items:start">${ss.map(s => {
-    const on = (s.signups || []).includes(ME.id);
-    const n = (s.signups || []).length;
-    const okCo = licOpenTo(s, ME);
-    const over = licOver(s);
-    const full = licFull(s) && !on;
-    /* 秘書代為報名的人在名單上，卻還沒填報名表。這一格一定要顯眼 ——
-       他沒填，名冊就送不出去，而他自己完全不會知道。 */
-    const noReg = on && !licRegOf(s, ME.id) && !over;
-    return `<section class="card${on ? ' lic-on' : ''}">
-      <div class="row" style="justify-content:space-between;align-items:start">
-        <div><b style="font-size:16px">${esc(s.title)}</b>
-          <div class="mute" style="font-size:14px;margin-top:4px">${licDays(s)}・每日 ${esc(s.start)}–${esc(s.end)}${s.place ? '<br>' + esc(s.place) : ''}<br>${esc(licCoLabel(s))}</div>
-          <div style="font-size:14px;margin-top:6px">考試 ${licExam(s) ? `<b>${esc(licExam(s))}</b>` : '<span class="mute">日期未定</span>'}</div>
-          ${s.note ? `<div style="font-size:14px;margin-top:6px">${esc(s.note)}</div>` : ''}</div>
-        ${over ? '<span class="tag">已結束</span>' : noReg ? '<span class="tag" style="border-color:var(--hot);color:var(--hot);font-weight:700">還沒填報名表</span>' : on ? '<span class="tag ok">已報名</span>' : !okCo ? '<span class="tag">非本梯場次</span>' : full ? '<span class="tag">額滿</span>' : ''}
-      </div>
-      <div class="row" style="margin-top:12px;justify-content:space-between">
-        <span class="mute" style="font-size:14px">已報名 ${n}${s.cap > 0 ? ` / ${s.cap}` : ' 人'}</span>
-        <span class="row" style="gap:6px">${on
-      ? `<span class="${noReg ? 't-hot' : 'mute'}" style="font-size:13px">${over ? '這一場已經結束' : noReg ? '秘書已經幫你列進名單，請補填報名表' : '要取消請洽秘書'}</span>${over ? '' : `<button class="btn sm ${noReg ? 'pri' : ''}" data-act="licRegEdit" data-id="${s.id}">${noReg ? '填寫報名表' : '修改我的資料'}</button>`}`
-      : `<button class="btn sm pri" data-act="licJoin" data-id="${s.id}"${(full || !okCo || over) ? ' disabled' : ''}>${over ? '已結束' : !okCo ? '非本梯' : full ? '已額滿' : '我要報名'}</button>`}</span>
-      </div></section>`;
-  }).join('')}</div>`;
+   ${live.length ? grid(live, card) : '<p class="mute">目前沒有開放報名的場次。'
+      + (over.length ? '你報過的場次收在下面，點開還是看得到。' : '') + '</p>'}
+   ${folders(card)}`;
 }
-
-ACT.licJoin = el => {
-  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
-  s.signups = s.signups || [];
-  /* 報名後不讓學員自己退掉：名冊要送協會，退掉會影響場次人數與繳費，
-     由秘書統一處理。資料填錯還是可以自己改。 */
-  if (s.signups.includes(ME.id)) return toast('已經報名了。要改場次或取消請洽秘書');
-  if (licOver(s)) return toast('這一場已經結束了');
-  if (!licOpenTo(s, ME)) return toast(`這個場次只開放${licCoLabel(s)}報名`);
-  if (licFull(s)) return toast('這個場次已經額滿');
-  modal(`報名「${s.title}」`, licRegForm(s));
-};
-/* 已經報名的人要改填錯的資料 */
-ACT.licRegEdit = el => {
-  const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
-  modal('修改報名資料', licRegForm(s));
-};
-
-/* 報名表。欄位照協會紙本的順序，送件時好對。 */
-function licRegForm(s) {
-  /* 同一個人在別場填過就拿來帶入，不用重打身分證和地址 */
-  const prev = licRegOf(s, ME.id)
-    || (DB.lic.map(x => licRegOf(x, ME.id)).filter(Boolean).pop())
-    || {};
-  const job = prev.job || '仲介業';
-  return `<form data-form="licReg" style="display:grid;gap:12px">
-    <input type="hidden" name="sid" value="${esc(s.id)}">
-    <p class="mute" style="font-size:14px;margin:0">${esc(licDays(s))}・每日 ${esc(s.start)}–${esc(s.end)}${licExam(s) ? `<br>考試 ${esc(licExam(s))}` : ''}</p>
-    <div class="grid2">
-      <label class="f">姓名<input name="name" required value="${esc(prev.name || ME.name)}"></label>
-      <label class="f">身分證字號<input name="idNo" required value="${esc(prev.idNo || '')}" placeholder="A123456789" style="text-transform:uppercase"></label>
-      <label class="f">出生日期<input type="date" name="birth" required value="${esc(prev.birth || '')}"></label>
-      <label class="f">職業<select name="job" required>${LIC_JOBS.map(j => opt(j, j, job)).join('')}</select></label>
-      <label class="f">手機<input name="mobile" required inputmode="tel" value="${esc(prev.mobile || '')}" placeholder="0910123456"></label>
-      <label class="f">聯絡電話<input name="tel" inputmode="tel" value="${esc(prev.tel || '')}" placeholder="02-12345678（可不填）"></label>
-      <label class="f full">E-mail<input type="email" name="email" required value="${esc(prev.email || '')}" placeholder="發送課程通知用"></label>
-      <label class="f full">通訊地址<input name="addr" required value="${esc(prev.addr || '')}" placeholder="例如：台北市大安區復興南路一段368號4樓之1"></label>
-    </div>
-    <p class="mute" style="font-size:13px;margin:-4px 0 0">這些是報名營業員證照課要送給協會的資料，只有你自己和院長、秘書、助教看得到，同梯的人看不到。</p>
-    <div class="foot"><button type="button" class="btn" data-act="closeModal">取消</button><button class="btn pri">送出報名</button></div></form>`;
-}
-FORMS.licReg = f => {
-  const s = DB.lic.find(x => x.id === f.sid.value); if (!s) return toast('找不到這個場次');
-  const idNo = f.idNo.value.trim().toUpperCase();
-  if (!idOk(idNo)) return toast('身分證字號格式不對，應該是 1 個英文字母加 9 個數字');
-  if (licFull(s) && !(s.signups || []).includes(ME.id)) return toast('不好意思，剛剛已經額滿了');
-  const d = {
-    name: f.name.value.trim(), idNo, birth: f.birth.value,
-    tel: f.tel.value.trim(), mobile: f.mobile.value.trim(), email: f.email.value.trim(),
-    addr: f.addr.value.trim(),
-    job: f.job.value, at: new Date().toISOString()
-  };
-  s.reg = s.reg || {};
-  s.reg[ME.id] = d;
-  s.signups = s.signups || [];
-  const isNew = !s.signups.includes(ME.id);
-  if (isNew) s.signups.push(ME.id);
-  SYNC.undrop('signups', s.id + '\u0000' + ME.id);   // 又報名了，舊的取消意圖作廢
-  save(); closeModal(); render();
-  toast(isNew ? `已報名「${s.title}」` : '報名資料已更新');
-};
 
 /* 獨立一頁，學員從左側欄直接進得來 —— 原本藏在「課程教材」的分頁裡太難找。 */
 V.lic = () => {
   const stu = isStu(ME);
-  const n = stu ? DB.lic.filter(s => !licOver(s) || (s.signups || []).includes(ME.id)).length : DB.lic.length;
+  const vis = stu ? DB.lic.filter(s => !licOver(s) || (s.signups || []).includes(ME.id)) : DB.lic;
+  const liveN = vis.filter(s => !licOver(s)).length;
   const mine = stu ? DB.lic.filter(s => (s.signups || []).includes(ME.id)).length : 0;
+  /* 標題底下這一行要回答「現在能報哪一場」，不是「歷來開過幾場」。 */
   const sub = stu
-    ? (n ? (mine ? `已報名 ${mine} 個場次。選錯可以取消再重選。` : `共 ${n} 個場次，挑一個方便的時段報名。`) : '秘書還沒開放報名。')
-    : `共 ${n} 個場次。要新增或修改請到「後台管理 → 營業員課程」。`;
+    ? (vis.length
+      ? (mine ? `已報名 ${mine} 個場次。要改場次或取消，請洽秘書。`
+        : (liveN ? `${liveN} 個場次開放報名，挑一個方便的時段。` : '目前沒有開放報名的場次。'))
+      : '秘書還沒開放報名。')
+    : `${liveN} 場尚未開課（歷來共 ${DB.lic.length} 場）。要新增或修改請到「後台管理 → 營業員課程」。`;
   return ph('營業員課程', sub) + vLic();
 };
