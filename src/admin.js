@@ -695,7 +695,7 @@ function bakInfo() {
   try {
     const raw = localStorage.getItem('shizhan-unsynced-bak'); if (!raw) return null;
     const b = JSON.parse(raw); if (!b || !b.db) return null;
-    const miss = { listings: [], shifts: [], posts: [], logs: [] };
+    const miss = { listings: [], shifts: [], posts: [], logs: [], signups: [] };
     const has = (arr, id) => (arr || []).some(x => x.id === id);
     /* ⚠️ 備份是登入前存的，舊版開機會先灌一整套示範資料，所以備份裡
        混著幾百筆假資料。不濾掉的話，「補回來」會把假排班、假案件
@@ -705,10 +705,19 @@ function bakInfo() {
     (b.db.listings || []).forEach(x => { if (real(x) && owned(x) && !has(DB.listings, x.id)) miss.listings.push(x); });
     (b.db.shifts || []).forEach(x => { if (real(x) && owned(x) && !has(DB.shifts, x.id)) miss.shifts.push(x); });
     (b.db.posts || []).forEach(x => { if (real(x) && (!x.by || IX.u.get(x.by)) && !has(DB.posts, x.id)) miss.posts.push(x); });
+    /* 營業員課程的報名。⚠️ 2026-12-28 整批名單消失過一次，這份備份是
+       雲端之外唯一還留著名單的地方，所以也要補得回來。 */
+    (b.db.lic || []).forEach(s => {
+      const cur = (DB.lic || []).find(x => x.id === s.id); if (!cur) return;
+      (s.signups || []).forEach(n => {
+        if (!IX.u.get(n) || (cur.signups || []).includes(n)) return;
+        miss.signups.push({ sid: s.id, no: n, reg: (s.reg || {})[n] || null });
+      });
+    });
     const nowLogs = (DB.intern || {}).logs || {};
     Object.entries(((b.db.intern || {}).logs) || {}).forEach(([uid2, days]) =>
       Object.entries(days || {}).forEach(([d, lo]) => { if (!(nowLogs[uid2] || {})[d]) miss.logs.push({ uid: uid2, day: d, log: lo }); }));
-    const n = miss.listings.length + miss.shifts.length + miss.posts.length + miss.logs.length;
+    const n = miss.listings.length + miss.shifts.length + miss.posts.length + miss.logs.length + miss.signups.length;
     return { at: b.at, why: b.why, miss, n };
   } catch (e) { return null; }
 }
@@ -718,6 +727,13 @@ ACT.bakRestore = async () => {
   b.miss.listings.forEach(x => DB.listings.push(x));
   b.miss.shifts.forEach(x => DB.shifts.push(x));
   b.miss.posts.forEach(x => DB.posts.push(x));
+  b.miss.signups.forEach(x => {
+    const s = DB.lic.find(y => y.id === x.sid); if (!s) return;
+    s.signups = s.signups || [];
+    if (!s.signups.includes(x.no)) s.signups.push(x.no);
+    if (x.reg) { s.reg = s.reg || {}; if (!s.reg[x.no]) s.reg[x.no] = x.reg; }
+    SYNC.undrop('signups', x.sid + '\u0000' + x.no);
+  });
   if (b.miss.logs.length) {
     const ip = DB.intern || (DB.intern = { members: {}, progress: {}, checks: {}, logs: {}, feed: [], cheers: [], likes: {} });
     b.miss.logs.forEach(x => { (ip.logs[x.uid] || (ip.logs[x.uid] = {}))[x.day] = x.log; });
@@ -763,9 +779,10 @@ function adData() {
     <button class="btn danger" data-act="dropOrphan">刪掉這 ${on} 筆</button></div>` : '';
   const bak = b ? `<div class="card full" style="border-color:var(--hot)"><b class="t-hot">這台電腦有一份被覆蓋前的備份</b>
     <p class="mute" style="font-size:14px;margin:6px 0 10px">留存時間 ${esc(fmtAt(b.at))}（${esc(b.why || '')}）。<br>
-    跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌。<br>
+    跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌、<b>${b.miss.signups.length}</b> 筆營業員課程報名。<br>
     <span class="mute">（已排除示範資料，以及主人已經不在名單上的紀錄）</span></p>
     ${b.miss.listings.length ? `<p style="font-size:14px;margin:0 0 10px"><b>案件</b>：${b.miss.listings.slice(0, 8).map(x => esc(`${uName(x.uid)}／${x.title || '未命名'}`)).join('、')}${b.miss.listings.length > 8 ? ' …' : ''}</p>` : ''}
+    ${b.miss.signups.length ? `<p style="font-size:14px;margin:0 0 10px"><b>課程報名</b>：${[...new Set(b.miss.signups.map(x => uName(x.no)))].slice(0, 12).map(esc).join('、')}${b.miss.signups.length > 12 ? ' …' : ''}</p>` : ''}
     ${b.miss.shifts.length ? `<p style="font-size:14px;margin:0 0 10px"><b>排班</b>：${[...new Set(b.miss.shifts.map(x => uName(x.uid)))].slice(0, 8).map(esc).join('、')}${b.miss.shifts.length > 8 ? ' …' : ''}</p>` : ''}
     ${b.n ? `<button class="btn pri" data-act="bakRestore">把這 ${b.n} 筆補回來</button> ` : '<p class="mute" style="font-size:14px">目前的資料都有，沒有東西需要補。</p>'}
     <button class="btn ghost" data-act="bakDrop">刪掉備份</button></div>` : '';
