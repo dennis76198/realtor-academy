@@ -21,7 +21,12 @@ const SYNC = {
      下一次同步就把雲端還在的東西刪光。profiles 早就改掉了（見 toDelete
      旁邊那段註解），這三張表一直沒跟上。
      寧可留下沒人要的舊資料，也不要自動刪。 */
-  gone: { listings: new Set(), shifts: new Set(), posts: new Set(), groups: new Set() },
+  /* ⚠️ 2026-12-28。報名（signups）與場次（licSessions）本來是用「快照有、
+     現在沒有」推論出來的刪除。本機只要有一瞬間看不到報名（拉到一半失敗、
+     對照表還沒建好、某個人的 profiles 讀不到），下一次推送就會把雲端那幾列
+     真的刪掉 —— 營業員課程的報名名單整批消失就是這樣來的。
+     跟案件、貼文、小組一樣，改成只刪「使用者真的按過取消」的那幾筆。 */
+  gone: { listings: new Set(), shifts: new Set(), posts: new Set(), groups: new Set(), signups: new Set(), licSessions: new Set(), cohorts: new Set(), courses: new Set(), library: new Set() },
   state: 'idle',      // 'idle' | 'pulling' | 'pushing' | 'ok' | 'error'
   msg: '',
   at: 0,              // 上次同步成功的時間
@@ -414,14 +419,16 @@ SYNC.saveGone = function () {
   try {
     localStorage.setItem(GONEK, JSON.stringify({
       listings: [...this.gone.listings], shifts: [...this.gone.shifts],
-      posts: [...this.gone.posts], groups: [...this.gone.groups]
+      posts: [...this.gone.posts], groups: [...this.gone.groups],
+      signups: [...this.gone.signups], licSessions: [...this.gone.licSessions],
+      cohorts: [...this.gone.cohorts], courses: [...this.gone.courses], library: [...this.gone.library]
     }));
   } catch (e) { /* 存不下就算了 */ }
 };
 SYNC.loadGone = function () {
   try {
     const o = JSON.parse(localStorage.getItem(GONEK) || '{}');
-    ['listings', 'shifts', 'posts', 'groups'].forEach(k => (o[k] || []).forEach(id => this.gone[k].add(id)));
+    ['listings', 'shifts', 'posts', 'groups', 'signups', 'licSessions', 'cohorts', 'courses', 'library'].forEach(k => (o[k] || []).forEach(id => this.gone[k].add(id)));
     this.loadRenames();
   } catch (e) { /* 壞了就當成沒有 */ }
 };
@@ -518,8 +525,9 @@ SYNC.push = async function () {
       const coRows = now.cohorts.filter(x => coPrev.get(x.id) !== JSON.stringify(x))
         .map(x => ({ id: x.id, name: x.name, start_date: x.start, end_date: x.end || null }));
       if (coRows.length) { const r = await c.from('cohorts').upsert(coRows); if (r.error) throw new Error('梯次：' + r.error.message); }
-      const coGone = prev.cohorts.filter(a => !now.cohorts.some(b => b.id === a.id)).map(a => a.id);
+      const coGone = [...SYNC.gone.cohorts].filter(id => !now.cohorts.some(b => b.id === id));
       if (coGone.length) { const r = await c.from('cohorts').delete().in('id', coGone); if (r.error) throw new Error('刪梯次：' + r.error.message); }
+      if (SYNC.gone.cohorts.size) { SYNC.gone.cohorts.clear(); SYNC.saveGone(); }
     }
 
     /* 小組。讀是全院都能讀，改只有院長與秘書 —— 學員要組別的 id 來填
@@ -682,11 +690,23 @@ SYNC.push = async function () {
       cohorts: x.cohorts || []
     }));
     if (licRows.length) { const r = await c.from('lic_sessions').upsert(licRows); if (r.error) throw new Error('課程場次：' + r.error.message); }
-    const licGone = prev.lic.filter(a => !now.lic.some(b => b.id === a.id)).map(a => a.id);
-    if (licGone.length) { const r = await c.from('lic_sessions').delete().in('id', licGone); if (r.error) throw new Error('刪場次：' + r.error.message); }
+    /* ⚠️ 2026-12-28。刪場次本來是「快照裡有、現在沒有就刪」。lic_signups 的
+       session_id 是 on delete cascade —— 本機只要有一瞬間看不到場次，整批
+       報名就跟著陪葬。改成只刪秘書真的按過刪除的那幾場。 */
+    const licGone = [...SYNC.gone.licSessions].filter(id => !now.lic.some(b => b.id === id));
+    if (licGone.length) {
+      const r = await c.from('lic_sessions').delete().in('id', licGone);
+      if (r.error) throw new Error('刪場次：' + r.error.message);
+    }
+    if (SYNC.gone.licSessions.size) { SYNC.gone.licSessions.clear(); SYNC.saveGone(); }
     }
 
-    /* 報名：逐場比對加入與退出 */
+    /* 報名：多出來的照推（多報一個就是多報一個，推上去沒有風險）；
+       ⚠️ 2026-12-28。少掉的「絕對不要」當成取消報名。本機看不到一個人的報名
+          有太多無辜的原因 —— 拉雲端拉到一半失敗、編號對照表還沒建好、那個人的
+          profiles 這次沒讀到。以前這裡會照著把雲端那一列刪掉，整個場次的報名
+          名單就這樣一次清空。現在只刪秘書真的按過「取消報名」的那幾筆。 */
+    const sgOf = k => { const i = k.indexOf('\u0000'); return i < 0 ? null : { sid: k.slice(0, i), no: k.slice(i + 1) }; };
     for (const s of now.lic) {
       const before = (prev.lic.find(x => x.id === s.id)?.signups) || [];
       const nowS = s.signups || [];
@@ -694,9 +714,12 @@ SYNC.push = async function () {
          全院的，一有落差就會變成去幫別人報名，整次同步被退回。 */
       const mineOnly = n => amAdmin || n === myId;
       const added = nowS.filter(n => !before.includes(n) && mineOnly(n)).map(n => N2U.get(n)).filter(Boolean);
-      const removed = before.filter(n => !nowS.includes(n) && mineOnly(n)).map(n => N2U.get(n)).filter(Boolean);
+      const kicked = [...SYNC.gone.signups].map(sgOf)
+        .filter(x => x && x.sid === s.id && !nowS.includes(x.no) && mineOnly(x.no)).map(x => x.no);
+      const removed = kicked.map(n => N2U.get(n)).filter(Boolean);
       if (added.length) { const r = await c.from('lic_signups').upsert(added.map(u => ({ session_id: s.id, user_id: u }))); if (r.error) throw new Error('報名：' + r.error.message); }
       if (removed.length) { const r = await c.from('lic_signups').delete().eq('session_id', s.id).in('user_id', removed); if (r.error) throw new Error('取消報名：' + r.error.message); }
+      if (kicked.length) { kicked.forEach(n => SYNC.gone.signups.delete(s.id + '\u0000' + n)); SYNC.saveGone(); }
 
       /* 報名表。學員拉下來的只有自己那一列，所以只能比對自己那一筆 ——
          拿整個 reg 去推會變成要寫別人的資料，被 RLS 擋下來。 */
@@ -707,7 +730,13 @@ SYNC.push = async function () {
         const uid = N2U.get(n); if (!uid) continue;
         const a = regWas[n], b = regNow[n];
         if (JSON.stringify(a || null) === JSON.stringify(b || null)) continue;
-        if (!b) { const r = await c.from('lic_forms').delete().eq('session_id', s.id).eq('user_id', uid); if (r.error) throw new Error('刪報名資料：' + r.error.message); continue; }
+        /* 同理：報名表不見了不代表要刪，只有取消報名才刪。 */
+        if (!b) {
+          if (!kicked.includes(n)) continue;
+          const r = await c.from('lic_forms').delete().eq('session_id', s.id).eq('user_id', uid);
+          if (r.error) throw new Error('刪報名資料：' + r.error.message);
+          continue;
+        }
         const r = await c.from('lic_forms').upsert({
           session_id: s.id, user_id: uid,
           name: b.name || null, id_no: b.idNo || null, birth: b.birth || null,
@@ -837,8 +866,9 @@ SYNC.push = async function () {
 
     /* 課程、教材、出席都是後台在維護的，學員端不碰 */
     if (amAdmin) {
-      const ksGone = prev.courses.filter(a => !now.courses.some(b => b.id === a.id)).map(a => a.id);
+      const ksGone = [...SYNC.gone.courses].filter(id => !now.courses.some(b => b.id === id));
       if (ksGone.length) { const r = await c.from('courses').delete().in('id', ksGone); if (r.error) throw new Error('刪課程：' + r.error.message); }
+      if (SYNC.gone.courses.size) { SYNC.gone.courses.clear(); SYNC.saveGone(); }
       const ksPrev = new Map(prev.courses.map(k => [k.id, JSON.stringify(k)]));
       const ksDirty = now.courses.filter(k => ksPrev.get(k.id) !== JSON.stringify(k));
       if (ksDirty.length) {
@@ -869,8 +899,9 @@ SYNC.push = async function () {
 
       /* 教材資料庫（course_id 為 null 的那些） */
       if (JSON.stringify(prev.library) !== JSON.stringify(now.library)) {
-        const libGone = prev.library.filter(a => !now.library.some(b => b.id === a.id)).map(a => a.id);
+        const libGone = [...SYNC.gone.library].filter(id => !now.library.some(b => b.id === id));
         if (libGone.length) { const r = await c.from('course_assets').delete().in('id', libGone); if (r.error) throw new Error('刪教材：' + r.error.message); }
+        if (SYNC.gone.library.size) { SYNC.gone.library.clear(); SYNC.saveGone(); }
         const rows = now.library.map(x => ({
           id: x.id, course_id: null, kind: x.kind || 'pdf', name: x.name || '未命名檔案', url: x.url || null,
           storage_path: x.stored ? x.id : null, category: x.cat || null, note: x.size || null,
@@ -1005,13 +1036,38 @@ SYNC.push = async function () {
       }
     }
 
-    /* 出席：整表重寫，資料量小（課堂數 × 人數） */
+    /* 出席。
+       ⚠️ 2026-12-28。本來是「整表先刪光再整批寫回去」。只要本機這一刻少看到
+          什麼（編號對照表還沒建好、拉雲端拉到一半失敗、課程被篩掉），刪已經
+          執行了，寫回去的卻是殘缺的那一份 —— 全院的出席紀錄一次歸零。
+          改成逐格比對：有改的才寫，真的被改成空白的才刪那一格。 */
     if (amAdmin && JSON.stringify(prev.attend) !== JSON.stringify(now.attend)) {
+      const flat = o => {
+        const m = new Map();
+        Object.entries(o || {}).forEach(([cid, mm]) =>
+          Object.entries(mm || {}).forEach(([n, stt]) => { if (stt) m.set(cid + '\u0000' + n, stt); }));
+        return m;
+      };
+      const A = flat(prev.attend), B = flat(now.attend);
       const rows = [];
-      Object.entries(now.attend || {}).forEach(([cid, m]) =>
-        Object.entries(m || {}).forEach(([n, stt]) => { const u = N2U.get(n); if (u && stt) rows.push({ course_id: cid, user_id: u, status: stt }); }));
-      let r = await c.from('attendance').delete().neq('course_id', '\u0000'); if (r.error) throw new Error('出席：' + r.error.message);
-      if (rows.length) { r = await c.from('attendance').insert(rows); if (r.error) throw new Error('出席：' + r.error.message); }
+      B.forEach((stt, k) => {
+        if (A.get(k) === stt) return;
+        const i = k.indexOf('\u0000'), u = N2U.get(k.slice(i + 1));
+        if (u) rows.push({ course_id: k.slice(0, i), user_id: u, status: stt });
+      });
+      /* 只刪真的被改掉的那一格，而且那位的編號要對得出帳號 —— 對不出來
+         就代表這次本機沒看到他，不是有人把他的出席清掉。 */
+      const del = [];
+      A.forEach((_, k) => {
+        if (B.has(k)) return;
+        const i = k.indexOf('\u0000'), u = N2U.get(k.slice(i + 1));
+        if (u) del.push({ course_id: k.slice(0, i), user_id: u });
+      });
+      for (const d of del) {
+        const r = await c.from('attendance').delete().eq('course_id', d.course_id).eq('user_id', d.user_id);
+        if (r.error) throw new Error('出席：' + r.error.message);
+      }
+      if (rows.length) { const r = await c.from('attendance').upsert(rows); if (r.error) throw new Error('出席：' + r.error.message); }
     }
     /* 已複習：資料庫規則是「每個人只能寫自己那幾列」，院長也不例外，
        所以這裡一律只送自己的差異，不做整表重寫。 */

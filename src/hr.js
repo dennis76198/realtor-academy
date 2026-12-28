@@ -287,6 +287,7 @@ ACT.licDel = async el => {
   const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
   const n = (s.signups || []).length;
   if (!(await askConfirm(`刪除「${esc(s.title)}」（${licDays(s)}）？${n ? `已報名的 <b>${n}</b> 人會一併取消。` : ''}`, '刪除'))) return;
+  SYNC.drop('licSessions', s.id);
   DB.lic = DB.lic.filter(x => x.id !== s.id);
   save(); render(); toast('已刪除');
 };
@@ -311,6 +312,7 @@ ACT.licKick = async el => {
   const s = DB.lic.find(x => x.id === el.dataset.id); if (!s) return;
   const uid = el.dataset.u;
   if (!(await askConfirm(`取消 <b>${esc(uName(uid))}</b> 在「${esc(s.title)}」的報名？<br>他填的報名資料也會一起刪掉。`, '取消報名'))) return;
+  SYNC.drop('signups', s.id + '\u0000' + uid);   // 真的按過取消，才准刪雲端那一列
   s.signups = (s.signups || []).filter(x => x !== uid);
   if (s.reg) delete s.reg[uid];
   save(); closeModal(); render(); toast(`已取消 ${uName(uid)} 的報名`);
@@ -430,6 +432,7 @@ FORMS.licReg = f => {
   s.signups = s.signups || [];
   const isNew = !s.signups.includes(ME.id);
   if (isNew) s.signups.push(ME.id);
+  SYNC.undrop('signups', s.id + '\u0000' + ME.id);   // 又報名了，舊的取消意圖作廢
   save(); closeModal(); render();
   toast(isNew ? `已報名「${s.title}」` : '報名資料已更新');
 };

@@ -432,6 +432,8 @@ ACT.delCo = async el => {
   SYNC.drop('shifts', DB.shifts.filter(s => ids.has(s.uid)).map(s => s.id));
   DB.listings = DB.listings.filter(l => !ids.has(l.uid));
   DB.shifts = DB.shifts.filter(s => !ids.has(s.uid));
+  SYNC.drop('courses', DB.courses.filter(k => k.cohort === c.id).map(k => k.id));
+  SYNC.drop('cohorts', c.id);
   DB.courses = DB.courses.filter(k => k.cohort !== c.id);
   DB.cohorts = DB.cohorts.filter(x => x.id !== c.id);
   delete DB.groupPlan[c.id];

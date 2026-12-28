@@ -289,7 +289,7 @@ FORMS.lib = f => {
   else DB.library.unshift({ id: uid('lib'), kind: 'link', by: ME.id, at: new Date().toISOString(), ...d });
   save(); closeModal(); render(); toast('已儲存');
 };
-ACT.delLib = async el => { const it = libOf(el); if (await askConfirm(`刪除「${esc(it.name)}」？`, '刪除')) { DB.library = DB.library.filter(x => x !== it); if (it.stored) FS.del(it.id); save(); render(); toast('已刪除'); } };
+ACT.delLib = async el => { const it = libOf(el); if (await askConfirm(`刪除「${esc(it.name)}」？`, '刪除')) { SYNC.drop('library', it.id); DB.library = DB.library.filter(x => x !== it); if (it.stored) FS.del(it.id); save(); render(); toast('已刪除'); } };
 
 /* 課程維護 */
 /* 上課時間存成「19:00–21:30」一個字串（資料表就是一個文字欄位），
@@ -313,7 +313,7 @@ function courseForm(c) {
 }
 ACT.addCourse = () => modal('新增課程', courseForm(null));
 ACT.editCourse = el => modal('編輯課程', courseForm(DB.courses.find(c => c.id === el.dataset.c)));
-ACT.delCourse = async el => { closeModal(); if (await askConfirm('刪除這堂課以及它的連結、檔案與出席紀錄？', '刪除')) { const c = DB.courses.find(x => x.id === el.dataset.c); c && c.files.forEach(f => f.stored && FS.del(f.id)); DB.courses = DB.courses.filter(x => x.id !== el.dataset.c); delete DB.attend[el.dataset.c]; save(); render(); } };
+ACT.delCourse = async el => { closeModal(); if (await askConfirm('刪除這堂課以及它的連結、檔案與出席紀錄？', '刪除')) { const c = DB.courses.find(x => x.id === el.dataset.c); c && c.files.forEach(f => f.stored && FS.del(f.id)); SYNC.drop('courses', el.dataset.c); DB.courses = DB.courses.filter(x => x.id !== el.dataset.c); delete DB.attend[el.dataset.c]; save(); render(); } };
 FORMS.course = f => {
   const t1 = f.t1.value, t2 = f.t2.value;
   if (t1 && t2 && t2 <= t1) return toast('結束時間要晚於開始時間');
