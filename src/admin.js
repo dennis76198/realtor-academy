@@ -705,7 +705,7 @@ function bakOne(key) {
   try {
     const raw = localStorage.getItem(key); if (!raw) return null;
     const b = JSON.parse(raw); if (!b || !b.db) return null;
-    const miss = { listings: [], shifts: [], posts: [], logs: [], signups: [] };
+    const miss = { listings: [], shifts: [], posts: [], logs: [], signups: [], groups: [] };
     const has = (arr, id) => (arr || []).some(x => x.id === id);
     /* ⚠️ 備份是登入前存的，舊版開機會先灌一整套示範資料，所以備份裡
        混著幾百筆假資料。不濾掉的話，「補回來」會把假排班、假案件
@@ -724,10 +724,26 @@ function bakOne(key) {
         miss.signups.push({ sid: s.id, no: n, reg: (s.reg || {})[n] || null });
       });
     });
+    /* 小組。⚠️ 2026-12-29 秘書分好的一整梯分組消失過一次 —— 當時分組根本
+       不在備份的涵蓋範圍內，只能賭同步自己補回來。
+       分組不是獨立一張表，是掛在人身上的三個欄位（組長的 groupName、
+       組員的 leaderId），所以只能一個一個人比對。
+       只補「現在沒有組」的人：備份是舊的，拿舊的分組去蓋現在的，等於把
+       後來的調動整批洗掉。
+       _ungroup 是院長真的把這個人設成未分組的旗標 —— 那就是他要的結果，
+       不可以用備份覆寫回去。 */
+    (b.db.users || []).forEach(x => {
+      if (x._demo || !isStu(x)) return;
+      const cur = IX.u.get(x.id);
+      if (!cur || !isStu(cur) || cur.cohort !== x.cohort) return;   // 換過梯次就不是同一組的事了
+      if (cur.isLeader || cur.leaderId || cur._ungroup) return;
+      if (x.isLeader && x.groupName) miss.groups.push({ uid: x.id, isLeader: true, groupName: x.groupName });
+      else if (x.leaderId && x.leaderId !== x.id) miss.groups.push({ uid: x.id, leaderId: x.leaderId });
+    });
     const nowLogs = (DB.intern || {}).logs || {};
     Object.entries(((b.db.intern || {}).logs) || {}).forEach(([uid2, days]) =>
       Object.entries(days || {}).forEach(([d, lo]) => { if (!(nowLogs[uid2] || {})[d]) miss.logs.push({ uid: uid2, day: d, log: lo }); }));
-    const n = miss.listings.length + miss.shifts.length + miss.posts.length + miss.logs.length + miss.signups.length;
+    const n = miss.listings.length + miss.shifts.length + miss.posts.length + miss.logs.length + miss.signups.length + miss.groups.length;
     return { at: b.at, why: b.why, miss, n };
   } catch (e) { return null; }
 }
@@ -743,6 +759,18 @@ ACT.bakRestore = async () => {
     if (!s.signups.includes(x.no)) s.signups.push(x.no);
     if (x.reg) { s.reg = s.reg || {}; if (!s.reg[x.no]) s.reg[x.no] = x.reg; }
     SYNC.undrop('signups', x.sid + '\u0000' + x.no);
+  });
+  /* 先補組長、再補組員 —— 組員是掛在組長身上的，順序顛倒會掛到空的。 */
+  b.miss.groups.filter(x => x.isLeader).forEach(x => {
+    const u = IX.u.get(x.uid); if (!u || u.isLeader || u.leaderId) return;
+    Object.assign(u, { isLeader: true, groupName: x.groupName, leaderId: u.id });
+    delete u._ungroup; unplan(u.cohort, x.groupName);
+  });
+  b.miss.groups.filter(x => !x.isLeader).forEach(x => {
+    const u = IX.u.get(x.uid), l = IX.u.get(x.leaderId);
+    if (!u || u.isLeader || u.leaderId) return;
+    if (!l || !l.isLeader || l.cohort !== u.cohort) return;   // 組長已經離院、或已經不是組長，就補不回去
+    u.leaderId = l.id; delete u._ungroup;
   });
   if (b.miss.logs.length) {
     const ip = DB.intern || (DB.intern = { members: {}, progress: {}, checks: {}, logs: {}, feed: [], cheers: [], likes: {} });
@@ -789,9 +817,10 @@ function adData() {
     <button class="btn danger" data-act="dropOrphan">刪掉這 ${on} 筆</button></div>` : '';
   const bak = b ? `<div class="card full" style="border-color:var(--hot)"><b class="t-hot">這台電腦有一份被覆蓋前的備份</b>
     <p class="mute" style="font-size:14px;margin:6px 0 10px">留存時間 ${esc(fmtAt(b.at))}（${esc(b.why || '')}）。<br>
-    跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌、<b>${b.miss.signups.length}</b> 筆營業員課程報名。<br>
+    跟目前的資料比對，少了：<b>${b.miss.listings.length}</b> 件案件、<b>${b.miss.shifts.length}</b> 筆排班、<b>${b.miss.posts.length}</b> 則貼文、<b>${b.miss.logs.length}</b> 篇實習日誌、<b>${b.miss.signups.length}</b> 筆營業員課程報名、<b>${b.miss.groups.length}</b> 人沒有小組。<br>
     <span class="mute">（已排除示範資料，以及主人已經不在名單上的紀錄）</span></p>
     ${b.miss.listings.length ? `<p style="font-size:14px;margin:0 0 10px"><b>案件</b>：${b.miss.listings.slice(0, 8).map(x => esc(`${uName(x.uid)}／${x.title || '未命名'}`)).join('、')}${b.miss.listings.length > 8 ? ' …' : ''}</p>` : ''}
+    ${b.miss.groups.length ? `<p style="font-size:14px;margin:0 0 10px"><b>小組</b>：${b.miss.groups.slice(0, 12).map(x => esc(`${uName(x.uid)}→${x.isLeader ? x.groupName + '（組長）' : (IX.u.get(x.leaderId)?.groupName || (b.miss.groups.find(y => y.uid === x.leaderId) || {}).groupName || uName(x.leaderId) + '組')}`)).join('、')}${b.miss.groups.length > 12 ? ' …' : ''}</p>` : ''}
     ${b.miss.signups.length ? `<p style="font-size:14px;margin:0 0 10px"><b>課程報名</b>：${[...new Set(b.miss.signups.map(x => uName(x.no)))].slice(0, 12).map(esc).join('、')}${b.miss.signups.length > 12 ? ' …' : ''}</p>` : ''}
     ${b.miss.shifts.length ? `<p style="font-size:14px;margin:0 0 10px"><b>排班</b>：${[...new Set(b.miss.shifts.map(x => uName(x.uid)))].slice(0, 8).map(esc).join('、')}${b.miss.shifts.length > 8 ? ' …' : ''}</p>` : ''}
     ${b.n ? `<button class="btn pri" data-act="bakRestore">把這 ${b.n} 筆補回來</button> ` : '<p class="mute" style="font-size:14px">目前的資料都有，沒有東西需要補。</p>'}
