@@ -46,7 +46,7 @@ const SYNC = {
 function syncTagHTML() {
   if (MODE !== 'live') return `<span id="syncTag"></span>`;
   const S = SYNC;
-  const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
+  const t = { pulling: ['讀取雲端…', ''], pushing: ['同步中…', ''], ok: ['已同步', 'ok'], error: ['⚠ 同步失敗・點我', 'hot'], idle: ['—', ''] }[S.state] || ['—', ''];
   const warn = (S.pending ? `<a href="#admin" class="synctag hot" title="這些人只存在這台電腦，還不能登入。點一下去處理。">⚠ ${S.pending} 人不能登入</a>` : '')
     + (S.noTimeCol ? `<span class="synctag hot" title="courses 這張表還沒有 time_text 欄位，課程的上課時間存不進雲端。請跑 supabase/17_course_time.sql。">⚠ 課程時間沒存到雲端</span>` : '')
     + (S.softWarn ? `<span class="synctag hot" title="${esc(S.softWarn)}">⚠ 有一項清理沒成功</span>` : '')
@@ -54,7 +54,11 @@ function syncTagHTML() {
     + (S.noAccountRows ? `<a href="#admin" class="synctag hot" title="有 ${S.noAccountRows} 筆案件或排班，它們的主人還沒有雲端登入帳號，所以上不了雲端（只存在這台裝置）。到後台「人員與角色」替那些人建立帳號就會自動補上去。">⚠ ${S.noAccountRows} 筆上不了雲端</a>` : '');
   // ⚠️ 警告必須包在 id="syncTag" 裡面。放在外面的話，mark() 用 outerHTML 置換時
   //    只會換掉那個 span，先前插入的警告會變成兄弟節點留著，一次疊一個。
-  return `<span id="syncTag">${`<span class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>`}${warn}</span>`;
+  /* 失敗的時候要點得開 —— 錯誤訊息塞在 title 裡等於沒有人看得到。 */
+  const main = S.state === 'error'
+    ? `<button class="synctag hot" data-act="syncErr">${t[0]}</button>`
+    : `<span class="synctag ${t[1]}" ${S.msg ? `title="${esc(S.msg)}"` : ''}>${t[0]}</span>`;
+  return `<span id="syncTag">${main}${warn}</span>`;
 }
 
 /* ---------- uuid ↔ 編號 ---------- */
@@ -330,6 +334,7 @@ SYNC.pull = async function () {
     Object.keys(cloudOnly).forEach(k => { this._snap[k] = JSON.parse(JSON.stringify(cloudOnly[k])); });
     this.saveSnap();
     this.on = true;
+    this._retryN = 0; this._warned = false;
     this.mark('ok');
     /* ⚠️ 拉完一定要重畫。以前只有登入流程那一條路會畫，其他路徑
        （定時重拉、重新登入後重試）換了資料卻不換畫面。 */
@@ -356,6 +361,7 @@ SYNC.pull = async function () {
       return false;
     }
     this.mark('error', e.message || String(e));
+    this.armRetry();
     return finish(false);
   } finally {
     /* ⚠️ 不管從哪條路離開，等在這個 pull 上的人都要收到答案，
@@ -523,9 +529,52 @@ SYNC.snapshot = function () {
 
 /* ---------- 推送差異 ---------- */
 SYNC.schedule = function () {
-  if (!this.on || MODE !== 'live') return;
+  if (MODE !== 'live') return;
+  /* ⚠️ 2026-12-29。同步停掉之後，這裡原本是直接 return —— 使用者接下來做的
+     每一件事都只留在這台電腦，畫面上沒有任何阻擋，而下一次重新整理就會被
+     雲端那份蓋掉。秘書花一小時分好的組就是這樣整批消失的。
+     現在改成：擋在這裡講清楚，同時自己試著把連線接回來。 */
+  if (!this.on) { this.warnOffline(); this.reconnect(); return; }
   clearTimeout(this._t);
   this._t = setTimeout(() => this.push(), 600);
+};
+
+/* 斷線重連。
+   ⚠️ 順序不能顛倒：一定要先把本機沒送出去的推上去，成功了才准拉。
+      反過來的話，拉下來的雲端那份會直接蓋掉使用者離線期間做的事。 */
+SYNC.reconnect = async function () {
+  if (this.on || MODE !== 'live' || this._busy || this._pulling || this._reconnecting) return false;
+  if (!SB.client()) return false;
+  this._reconnecting = true;
+  try {
+    this.on = true;
+    if (this.hasUnsynced()) {
+      await this.push();
+      if (this.state === 'error') { this.on = false; this.armRetry(); return false; }
+    }
+    if (!(await this.pull())) { this.on = false; this.armRetry(); return false; }
+    toast('雲端連線已恢復，這台電腦上的修改都送上去了');
+    return true;
+  } finally { this._reconnecting = false; }
+};
+/* 退避重試：5 秒、10 秒、20 秒…最多一分鐘一次。大部分的失敗是網路閃一下，
+   自己接回來就好，不需要使用者做任何事。 */
+SYNC.armRetry = function () {
+  if (this._retryT || MODE !== 'live') return;
+  const wait = Math.min(60000, 5000 * Math.pow(2, this._retryN || 0));
+  this._retryN = (this._retryN || 0) + 1;
+  this._retryT = setTimeout(() => { this._retryT = null; this.reconnect(); }, wait);
+};
+/* 同步停掉之後第一次改資料，擋下來講清楚。每次斷線只講一次，不要變成騷擾。 */
+SYNC.warnOffline = function () {
+  if (this._warned) return; this._warned = true;
+  const msg = this.msg || '連不上雲端';
+  try {
+    modal('⚠ 雲端同步已經停止', `<div class="syncerr">${esc(msg)}</div>
+      <p style="font-size:15px;margin-top:12px"><b>你現在做的修改只留在這台電腦</b>，其他人看不到，而且重新整理之後會被雲端那份蓋掉。</p>
+      <p style="font-size:14px">系統正在自動重連。請等左下角變回「已同步」再繼續；超過一兩分鐘還沒恢復，先停手，把上面那段訊息複製給工程師。</p>
+      <div class="foot"><button class="btn" data-act="copySyncErr">複製錯誤訊息</button><button class="btn pri" data-act="closeModal">知道了</button></div>`);
+  } catch (e) { /* 畫面出不來也不能擋住流程 */ }
 };
 
 SYNC.push = async function () {

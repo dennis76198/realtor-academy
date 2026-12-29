@@ -407,7 +407,10 @@ FORMS.assignUn = f => {
   let n = 0;
   studentsOf({ cohort: f.co.value }).filter(u => !u.leaderId).forEach(u => {
     const v = f['g-' + u.id]?.value;
-    if (v && IX.u.get(v)) { u.leaderId = v; n++; }
+    /* ⚠️ _ungroup 是「院長真的把這個人設成未分組」的旗標，同步那邊看到它
+       才敢把雲端的分組清成空白。指派小組之後沒清掉的話，日後只要有一刻
+       查不到組長（還沒拉完、組長離院），就會拿著這面舊旗把雲端寫成未分組。 */
+    if (v && IX.u.get(v)) { u.leaderId = v; delete u._ungroup; n++; }
   });
   if (!n) { closeModal(); return toast('沒有變更'); }
   save(); closeModal(); render(); toast(`已分配 ${n} 位學員`);

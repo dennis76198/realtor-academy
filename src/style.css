@@ -507,6 +507,7 @@ a.lname{color:var(--slate)}
 .synctag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--line);color:var(--mute)}
 .synctag.ok{color:var(--ok);border-color:var(--ok)}
 .synctag.hot{color:var(--hot);border-color:var(--hot);font-weight:700}
+button.synctag{background:none;font-family:inherit;cursor:pointer}
 /* 登入失敗的訊息要搶眼。只給顏色不夠 —— 學員會直接略過，
    回報成「按了沒反應」。空的時候完全不佔位。 */
 .lgerr:empty{display:none}

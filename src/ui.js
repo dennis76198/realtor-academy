@@ -571,6 +571,10 @@ function composer(z) {
   return `<form class="compose" data-form="post"><b>${p ? '編輯' : '新增'}${isSrc ? (z.src) : '提醒'}</b><input type="hidden" name="z" value="${z.k}"><input type="hidden" name="k" value="${c.k}"><input type="hidden" name="id" value="${esc(c.id || '')}">${fields}
    <p class="mute" style="font-size:13px">新貼文會加在最上面，舊貼文保留不覆蓋。</p><div class="acts"><button class="btn pri">${p ? '儲存' : '發布'}</button><button type="button" class="btn" data-act="cancelCompose">取消</button></div></form>`;
 }
+/* 同步失敗時左下角那顆標籤。點了把完整訊息攤開，並且附複製鈕 —— 使用者
+   沒辦法把 title 裡的字轉給工程師。 */
+ACT.syncErr = () => { SYNC._warned = false; SYNC.warnOffline(); };
+ACT.copySyncErr = () => copyText(SYNC.msg || '(沒有錯誤訊息)');
 function citySelects(city, district, pre) {
   city = city || '新北市';
   return `<label class="f">縣市<select name="city" id="${pre}City" data-chg="city" data-pre="${pre}">${Object.keys(CITIES).map(c => opt(c, c, city)).join('')}</select></label><label class="f">區域<select name="district" id="${pre}Dist">${CITIES[city].map(d => opt(d, d, district)).join('')}</select></label>`;
