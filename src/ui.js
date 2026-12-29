@@ -4,6 +4,46 @@ const V = {}, AFTER = {}, ACT = {}, CHG = {}, INP = {}, FORMS = {};
 /* 這台裝置實際跑的版本。畫面問題有一半是「某台還在用舊版」，
    把版本寫在角落，一眼就能分辨，不用再靠猜。 */
 const BUILD_AT = (document.querySelector('meta[name=build]') || {}).content || '開發中';
+
+/* 有沒有新版。
+   ⚠️ 2026-12-29。秘書那台的分頁從早上開著沒關過，所以一整天都在跑早上
+      那個版本 —— 中間修掉的「同步斷掉會靜悄悄吃資料」那個 bug，對他來說
+      等於沒有修過，分組又被吃了一次。
+      這是單頁應用：不重新整理，版本永遠不會變，而系統從來沒有告訴過任何人
+      「有新版了」。現在會自己去問，並且擋在畫面上講。
+   檢查時機：每十分鐘、分頁從背景切回前景時、同步出錯時。
+      「切回前景」是最重要的那個 —— 人離開座位再回來，正好就是該換版本的
+      時候。 */
+const VER = {
+  latest: null,
+  async check() {
+    if (this.latest || BUILD_AT === '開發中') return;
+    try {
+      const r = await fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return;
+      const m = /<meta name="build" content="([^"]*)"/.exec(await r.text());
+      if (!m || !m[1] || m[1] === BUILD_AT) return;
+      this.latest = m[1];
+      try { render(); } catch (e) { /* 畫面還沒好就算了，下一次重畫會帶上 */ }
+      this.nag();
+    } catch (e) { /* 連不出去就算了，不要吵 */ }
+  },
+  nag() {
+    if (!this.latest) return;
+    try {
+      modal('有新版本了', `<p style="font-size:15px">這台電腦跑的是 <b>${esc(BUILD_AT)}</b>，最新版是 <b>${esc(this.latest)}</b>。</p>
+        <p style="font-size:14px">舊版可能含有已經修好的問題。<b>請先重新整理再繼續輸入資料</b>，以免白做。</p>
+        <div class="foot"><button class="btn" data-act="closeModal">晚點再說</button><button class="btn pri" data-act="reloadNew">重新整理</button></div>`);
+    } catch (e) { /* 畫面出不來也不能擋住流程 */ }
+  },
+};
+/* 換頁網址帶上時間戳，才真的拿得到新的 HTML —— 單純 reload 有可能
+   被瀏覽器的快取擋下來（GitHub Pages 的 HTML 快取十分鐘）。 */
+ACT.reloadNew = () => location.replace(location.pathname + '?v=' + Date.now());
+ACT.verNag = () => VER.nag();
+setInterval(() => VER.check(), 600000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) VER.check(); });
+setTimeout(() => VER.check(), 8000);
 const ICON = {
   home: 'M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z',
   intern: 'M5 3h11l3 3v15H5zM9 8h6M9 12h6M9 16h3',
@@ -135,7 +175,7 @@ function shell(inner, r) {
   return `<header class="top"><a class="brand" href="#home"><span class="logo" aria-hidden="true"></span><div><b>未來仲介研究所-房仲實戰學院</b><br><span>學員系統</span></div></a>
     <button class="me-btn" data-act="toggleMenu" aria-haspopup="menu" aria-expanded="${UI.menu}">${seal(sealCh(ME), 'sm')}<span class="nm">${esc(ME.name)}・${roleName(ME)}</span></button>${menu}</header>
     <div class="shell"><nav class="nav" aria-label="主選單">${NAV.filter(n => n[2](ME)).map(([k, l]) => `<a href="#${k}" class="${k === r ? 'on' : ''}"${k === r ? ' aria-current="page"' : ''}>${ico(k)}${l}${k === 'review' && pend ? `<span class="cnt">${pend}</span>` : ''}</a>`).join('')}
-    <div class="proto">${`<span class="ver" title="這台裝置跑的版本。跟別人不一樣就是沒更新到，請按 Cmd/Ctrl + Shift + R 重新整理。">版本 ${esc(BUILD_AT)}</span>`}${MODE === 'live'
+    <div class="proto">${VER.latest ? `<button class="ver hot" data-act="verNag" title="點我看怎麼更新">⚠ 有新版 ${esc(VER.latest)}・請重新整理</button>` : ''}${`<span class="ver" title="這台裝置跑的版本。跟別人不一樣就是沒更新到，請按 Cmd/Ctrl + Shift + R 重新整理。">版本 ${esc(BUILD_AT)}</span>`}${MODE === 'live'
       ? `☁️ 雲端模式・${esc(ME.id)} ${syncTagHTML()}<br><small>全部資料已全院共用：人員、梯次、案件、客戶、排班、貼文、課程教材與檔案、人事檢核、營業員課程。</small>${SYNC.state === 'error' && SYNC.msg ? `<div class="syncerr"><b>同步失敗的原因</b><br>${esc(SYNC.msg)}</div>` : ''}`
       : (ME._uuid
         ? `<span class="t-hot">⚠ 沒有連上雲端</span><br><small>現在顯示的是這台電腦上的舊資料，在這裡做的修改<b>不會同步給其他人</b>。請重新整理或重新登入。</small>`

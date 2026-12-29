@@ -661,6 +661,7 @@ button.synctag{background:none;font-family:inherit;cursor:pointer}
 .attt th .lk small{display:block}
 .attt th .lk:hover{color:var(--red);text-decoration:underline}
 .ver{display:block;font-size:11px;color:var(--mute);margin-bottom:4px}
+button.ver.hot{width:100%;border:1px solid var(--hot);background:none;color:var(--hot);font-family:inherit;font-weight:700;font-size:11.5px;padding:5px 6px;border-radius:6px;cursor:pointer;text-align:left}
 /* 案源文案太長就先收起來，點「展開全文」才整篇顯示 */
 .src .srcmore{background:none;border:0;padding:4px 0 0;color:var(--red);font:inherit;font-size:13.5px;cursor:pointer;text-decoration:underline}
 /* 案源卡片的操作列：展開全文、看物件資料、回饋、想接人數排成同一列 */

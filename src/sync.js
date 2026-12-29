@@ -568,6 +568,8 @@ SYNC.armRetry = function () {
 /* 同步停掉之後第一次改資料，擋下來講清楚。每次斷線只講一次，不要變成騷擾。 */
 SYNC.warnOffline = function () {
   if (this._warned) return; this._warned = true;
+  /* 同步出問題，有不小的機會是這台還在跑舊版 —— 順便問一下。 */
+  try { VER.check(); } catch (e) { /* ui.js 還沒跑到就算了 */ }
   const msg = this.msg || '連不上雲端';
   try {
     modal('⚠ 雲端同步已經停止', `<div class="syncerr">${esc(msg)}</div>
@@ -707,7 +709,7 @@ SYNC.push = async function () {
     /* 人員：只送有變的列。沒有 _uuid 的是本機新增但還沒建 auth 帳號的人，
        那種要走 admin-users Edge Function，這裡略過不送。 */
     const prevById = new Map(prev.users.map(u => [u.id, JSON.stringify(u)]));
-    const upd = [];
+    const upd = [], unknownGid = [], rowOwner = [];
     for (const u of now.users) {
       if (!u._uuid) continue;
       // 不是管理者就只准動自己那一列（學員會改的只有「選擇組長」）
@@ -718,16 +720,34 @@ SYNC.push = async function () {
          長回來。只補「補得上去」的（g 有值）；在這裡一律不清成 null，不然
          本機暫時看不到某一組時，又會把雲端的分組抹掉一輪。 */
       if (!changed && !(g && g !== (u._gid || null))) continue;
-      const gidNow = g === undefined ? (u._gid || null) : g;
-      upd.push({
+      const row = {
         id: u._uuid, student_no: u.id, name: u.name, role: u.role,
         cohort_id: u.cohort || null,
-        group_id: gidNow,
         is_leader: !!u.isLeader, hr: u.hr || {}, status: 'active',
-      });
-      /* 本機與快照一起記起來，不然每次同步都會重送同一列 */
-      u._gid = gidNow;
-      const lu = (DB.users || []).find(x => x._uuid === u._uuid); if (lu) lu._gid = gidNow;
+      };
+      /* ⚠️ 2026-12-29。這裡原本是 `g === undefined ? (u._gid || null) : g` ——
+         上面 wantGid 才剛費力回了 undefined（＝本機查不到，不准動），
+         兩行之後就被 `|| null` 拆掉：_gid 是上一次 pull 記下的雲端分組，
+         那一次 pull 要是剛好拉到已經被抹掉的狀態，_gid 就是 null，
+         於是這台電腦把 null 再推上去一次，下一台再一次，愈滾愈乾淨。
+         第一梯的分組今天中午就是這樣在雲端被抹掉第二次的。
+         現在：本機不知道就去雲端讀現在的值當底，永遠不拿 null 當底。 */
+      if (g === undefined) unknownGid.push([row, u]); else row.group_id = g;
+      rowOwner.push([row, u]);
+      upd.push(row);
+    }
+    /* 本機查不到組的那些人，用雲端現在的值原封不動寫回去。
+       少了這一步，整批 upsert 會缺欄位；拿 null 補又回到上面那個坑。 */
+    if (unknownGid.length) {
+      const r = await c.from('profiles').select('id, group_id').in('id', unknownGid.map(([row]) => row.id));
+      if (r.error) throw new Error('讀取現有分組：' + r.error.message);
+      const cloudGid = new Map(r.data.map(p => [p.id, p.group_id || null]));
+      unknownGid.forEach(([row]) => { row.group_id = cloudGid.has(row.id) ? cloudGid.get(row.id) : null; });
+    }
+    /* 本機與快照一起記起來，不然每次同步都會重送同一列 */
+    for (const [row, u] of rowOwner) {
+      u._gid = row.group_id;
+      const lu = (DB.users || []).find(x => x._uuid === u._uuid); if (lu) lu._gid = row.group_id;
     }
     const pushed = upd.map(x => x.id);
     if (upd.length) {
