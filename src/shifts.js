@@ -99,7 +99,12 @@ V.shifts = () => {
   const mine = DB.shifts.filter(s => s.uid === ME.id && s.date.startsWith(mk)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   const tot = mine.reduce((t, s) => t + hrs(s), 0);
   const sel = UI.shDay && UI.shDay.startsWith(mk) ? UI.shDay : null;
-  const months = [...new Set([S.month, CUR_MONTH])];
+  /* 月份清單一定要含「下個月」。排班是往前排的 —— 十二月底的人要排的是
+     一月的班，只給「開放月份＋本月」的話，一月在學員眼裡根本不存在，
+     連「還沒開放」都看不出來，只會以為系統壞了。
+     能不能登記仍然只看 canTouchShift（學員＝開放月份、今天以後、截止前），
+     這裡放寬的只是看得到哪幾個月。 */
+  const months = [...new Set([S.month, CUR_MONTH, NEXT_MONTH])].sort();
   const cell = d => {
     const ms = mine.filter(s => s.date === d), others = new Set(DB.shifts.filter(s => s.date === d && s.uid !== ME.id).map(s => s.uid)).size;
     const dow = parseYmd(d).getDay();
@@ -108,7 +113,14 @@ V.shifts = () => {
   };
   const slotBtns = s => canTouchShift(ME.id, s.date) ? `<button class="btn sm ghost" data-act="editShift" data-id="${s.id}">修改</button><button class="btn sm ghost danger" data-act="delShift" data-id="${s.id}">刪除</button>` : '';
   let panel;
-  if (!sel) panel = `<div class="card"><b>點日期來登記</b><p class="mute" style="font-size:14px;margin-top:6px">${open ? '選一天，挑幾點到幾點來上班。可以一次套用到這個月每週的同一天；登記過的班可以再修改或刪除。' : mk === S.month ? `${mLabel(mk)}登記已於 ${md(S.deadline)} 截止，需要異動請找秘書。` : '這個月只能查看，登記請切換到開放登記的月份。'}</p></div>`;
+  /* 「這個月只能查看」等於什麼都沒說 —— 使用者不知道是還沒開放、已經過去，
+     還是系統壞了。把現在開放的是哪個月、該找誰，直接寫在上面。 */
+  const whyShut = () => can(ME, 'admin')
+    ? `你是幹部，任何月份都可以代排。學員目前只能登記${mLabel(S.month)}；要開放${mLabel(mk)}，到「後台管理 → 排班設定」把開放登記的月份改成${mLabel(mk)}。`
+    : mk === S.month ? `${mLabel(mk)}登記已於 ${md(S.deadline)} 截止，需要異動請找秘書。`
+      : mk > S.month ? `${mLabel(mk)}還沒開放登記，目前開放的是${mLabel(S.month)}。這裡可以先看別人排了哪些班，要排${mLabel(mk)}的班請找秘書開放。`
+        : `${mLabel(mk)}只能查看，不能再修改。目前開放登記的是${mLabel(S.month)}。`;
+  if (!sel) panel = `<div class="card"><b>${open ? '點日期來登記' : mLabel(mk)}</b><p class="mute" style="font-size:14px;margin-top:6px">${open ? '選一天，挑幾點到幾點來上班。可以一次套用到這個月每週的同一天；登記過的班可以再修改或刪除。' : whyShut()}</p></div>`;
   else {
     const ds = mine.filter(s => s.date === sel), dow = parseYmd(sel).getDay(), addable = canTouchShift(ME.id, sel);
     const who = DB.shifts.filter(s => s.date === sel && s.uid !== ME.id).sort((a, b) => a.start.localeCompare(b.start));
@@ -123,7 +135,7 @@ V.shifts = () => {
      <div style="font-size:14px;margin-top:4px">${who.map(s => `<div class="slot"><span class="nw">${s.start}–${s.end}</span><span>${esc(uName(s.uid))}</span></div>`).join('') || '<span class="mute">目前沒有人</span>'}</div></div>`;
   }
   return ph('排班登記', `${open ? `${mLabel(S.month)}開放登記中，${mdw(S.deadline)} 截止。` : ''}你在${mLabel(mk)}登記了 ${mine.length} 段，共 ${tot} 小時。`, `<a class="btn sm" href="#board">${ico('board')}看排班大總表</a>`)
-    + chips(months.map(m => [m, mLabel(m), m === S.month ? (shiftOpen() ? '開放登記' : '已截止') : '本月']), mk, 'shM')
+    + chips(months.map(m => [m, mLabel(m), m === S.month ? (shiftOpen() ? '開放登記' : '已截止') : m === CUR_MONTH ? '本月' : m === NEXT_MONTH ? '下個月' : '']), mk, 'shM')
     /* 先把排不進去的時段講清楚，比讓人按下去才跳錯誤好 */
     + (shut.length ? `<div class="robar" style="border-left-color:var(--hot)">🚫 <b>不開放排班的時段</b>：${shut.map(r => esc(closedLabel(r))).join('、')}</div>` : '')
     + `<div class="shl" style="margin-top:8px"><div>${monthGrid(mk, cell)}</div><div class="dayp">${panel}</div></div>`
@@ -190,7 +202,7 @@ function boardTable(B, forExport) {
 V.board = () => {
   const S = DB.settings.shift, staff = can(ME, 'board'), boss = can(ME, 'admin'), stu = isStu(ME);
   const B = UI.bd || (UI.bd = { m: S.month, co: '', view: 'slot' });
-  const months = [...new Set([S.month, CUR_MONTH, ...DB.shifts.map(s => s.date.slice(0, 7))])].sort().reverse();
+  const months = [...new Set([S.month, CUR_MONTH, NEXT_MONTH, ...DB.shifts.map(s => s.date.slice(0, 7))])].sort().reverse();
   const { ss } = boardData(B);
   const ppl = new Set(ss.map(s => s.uid)), tot = ss.reduce((t, s) => t + hrs(s), 0);
   const eligible = studentsOf(B.co ? { cohort: B.co } : {}).filter(u => u.leaderId);

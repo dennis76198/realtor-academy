@@ -27,6 +27,9 @@ function wkNo(k) { const d = parseYmd(k); d.setDate(d.getDate() + 3); const y = 
 function fmtAt(iso) { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 const monthKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 const CUR_MONTH = monthKey(TODAY);
+/* 班是往前排的 —— 月底在排的是下個月。排班那幾頁的月份清單一定要帶上它，
+   不然十二月底的學員只看得到十二月，一月連點都點不到。 */
+const NEXT_MONTH = (() => { const [y, m] = CUR_MONTH.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`; })();
 function mLabel(mk) { const [y, m] = mk.split('-').map(Number); return `${y === TODAY.getFullYear() ? '' : y + ' 年 '}${m} 月`; }
 function monthDays(mk) { const [y, m] = mk.split('-').map(Number); const o = []; for (let d = new Date(y, m - 1, 1); d.getMonth() === m - 1; d = addDays(d, 1)) o.push(ymd(d)); return o; }
 const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
