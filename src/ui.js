@@ -392,7 +392,7 @@ FORMS.leader = f => {
 const todayLabel = () => `${TODAY.getFullYear()}/${TODAY.getMonth() + 1}/${TODAY.getDate()}（${WD[TODAY.getDay()]}）`;
 function nextCourse(co) { return DB.courses.filter(c => c.cohort === co && c.date >= TODAY_S).sort((a, b) => a.date.localeCompare(b.date))[0]; }
 V.home = () => {
-  const u = ME, wk = CUR_WEEK, pw = wkAdd(wk, -1), S = DB.settings.shift;
+  const u = ME, wk = CUR_WEEK, pw = wkAdd(wk, -1);
   const hr = new Date().getHours(), hi = hr < 11 ? '早安' : hr < 18 ? '午安' : '晚安';
   let sub = '', body = '';
   const todo = [];
@@ -408,8 +408,14 @@ V.home = () => {
     const noData = mine.filter(l => isActive(l, wk) && !l.stats[wk]).length;
     if (noData) todo.push(['cases', `${noData} 件案件還沒填本週數據`, 1]);
     if (!mine.some(l => l.week === wk)) todo.push(['cases', '本週還沒發新案', 1]);
-    const myS = DB.shifts.filter(s => s.uid === u.id && s.date.startsWith(S.month));
-    todo.push(['shifts', myS.length ? `${mLabel(S.month)}已登記 ${myS.length} 段班` : `${mLabel(S.month)}排班還沒登記，${md(S.deadline)} 截止`, !myS.length && TODAY_S <= S.deadline]);
+    /* 本月與下個月各一行。只催下個月的話，月初的人會以為本月不用排；
+       只催本月的話，下個月的班表永遠沒人提醒。 */
+    const myCur = DB.shifts.filter(s => s.uid === u.id && s.date.startsWith(CUR_MONTH)).length;
+    const myNext = DB.shifts.filter(s => s.uid === u.id && s.date.startsWith(NEXT_MONTH)).length;
+    todo.push(['shifts', myCur ? `${mLabel(CUR_MONTH)}已登記 ${myCur} 段班` : `${mLabel(CUR_MONTH)}排班還沒登記`, !myCur]);
+    todo.push(['shifts', myNext ? `${mLabel(NEXT_MONTH)}已登記 ${myNext} 段班`
+      : nextMonthOpen() ? `${mLabel(NEXT_MONTH)}排班還沒登記，${md(shiftCutoffDate())} 截止` : `${mLabel(NEXT_MONTH)}排班已截止，要補請找秘書`,
+      !myNext && nextMonthOpen()]);
     const ns = DB.shifts.filter(s => s.uid === u.id && s.date >= TODAY_S).sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start))[0];
     if (ns) todo.push(['shifts', `下次到班 ${mdw(ns.date)} ${ns.start}–${ns.end}`]);
     const nc = nextCourse(u.cohort); if (nc) todo.push(['courses', `下次上課 ${mdw(nc.date)} 第 ${nc.no} 堂・${nc.title}`]);
@@ -426,8 +432,8 @@ V.home = () => {
       todo.push(['review', `${p} 件本週新案待回饋`, p > 0]);
       if (info) todo.push(['review', `${info} 件待學員補資料`]);
     }
-    const stu = studentsOf().filter(s => s.leaderId), reg = new Set(DB.shifts.filter(s => s.date.startsWith(S.month)).map(s => s.uid));
-    if (can(u, 'board')) todo.push(['board', `${mLabel(S.month)}排班 ${reg.size}/${stu.length} 人已登記・${md(S.deadline)} 截止`]);
+    const stu = studentsOf().filter(s => s.leaderId), reg = new Set(DB.shifts.filter(s => s.date.startsWith(NEXT_MONTH)).map(s => s.uid));
+    if (can(u, 'board')) todo.push(['board', `${mLabel(NEXT_MONTH)}排班 ${reg.size}/${stu.length} 人已登記・${nextMonthOpen() ? `${md(shiftCutoffDate())} 截止` : '已截止'}`]);
     const nc = nextCourse(latestCohort()); if (nc) todo.push(['courses', `${coName(nc.cohort)}下次上課 ${mdw(nc.date)} 第 ${nc.no} 堂`]);
     const unassigned = studentsOf().filter(s => !s.leaderId).length;
     if (unassigned && can(u, 'admin')) todo.push(['admin', `${unassigned} 位學員尚未分組`]);

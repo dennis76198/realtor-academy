@@ -4,7 +4,23 @@ function monthGrid(mk, cell) {
   const days = monthDays(mk), lead = (parseYmd(days[0]).getDay() + 6) % 7;
   return `<div class="cal">${['一', '二', '三', '四', '五', '六', '日'].map(w => `<div class="wd">${w}</div>`).join('')}${'<div class="blank"></div>'.repeat(lead)}${days.map(cell).join('')}</div>`;
 }
-const shiftOpen = () => TODAY_S <= DB.settings.shift.deadline;
+/* 學員自己排得動哪些班。
+     本月  ：今天以後隨時可以排、可以改 —— 班還沒上，臨時調整本來就該自己來。
+     下個月：每月截止日之前可以排，過了就定稿，要異動找秘書。
+   截止日存的是「每月幾號」，不是一個會過期的固定日期。 */
+function shiftCutoffDay() {
+  const S = DB.settings.shift, n = Number(S.cutoff);
+  if (n >= 1 && n <= 31) return n;
+  const old = /^\d{4}-\d{2}-(\d{2})$/.exec(S.deadline || '');   // 舊版存的是固定日期
+  return old ? Number(old[1]) : 31;
+}
+/* 本月的截止日落在哪一天。二月沒有 31 號，就收到最後一天。 */
+function shiftCutoffDate(mk) { const d = monthDays(mk || CUR_MONTH); return d[Math.min(shiftCutoffDay(), d.length) - 1]; }
+const nextMonthOpen = () => TODAY_S <= shiftCutoffDate(CUR_MONTH);
+const shiftOpenM = mk => mk === CUR_MONTH || (mk === NEXT_MONTH && nextMonthOpen());
+const touchErr = d => d < TODAY_S ? '過去的班不能再改，要異動請找秘書'
+  : d.slice(0, 7) === NEXT_MONTH ? `${mLabel(NEXT_MONTH)}的登記已於 ${md(shiftCutoffDate())} 截止，要異動請找秘書`
+    : `只能登記本月與${mLabel(NEXT_MONTH)}、今天以後的班`;
 /* 院長與秘書預先劃掉的時段（公司會議、教育訓練…）。學員排不進去，
    幹部仍可代排 —— 總會有例外，擋死反而要他們去改設定。 */
 const closedList = () => DB.settings.shift.closed || [];
@@ -17,16 +33,15 @@ function closedHit(date, st, en) {
 }
 const closedWhen = r => r.rep === 'everyday' ? '每天' : r.rep === 'date' ? mdw(r.date) : '每週' + WD[Number(r.rep.slice(1))];
 const closedLabel = r => `${closedWhen(r)} ${hm(r.s)}–${hm(r.e)}${r.note ? `（${r.note}）` : ''}`;
-/* 院長、秘書可以改任何人的班；學員只能改自己的、開放月份、今天以後、截止前 */
+/* 院長、秘書可以改任何人的班；學員只能改自己的、本月或下個月、今天以後 */
 function canTouchShift(uidv, date) {
   if (can(ME, 'admin')) return true;
-  const S = DB.settings.shift;
-  return isStu(ME) && uidv === ME.id && date.startsWith(S.month) && date >= TODAY_S && shiftOpen();
+  return isStu(ME) && uidv === ME.id && date >= TODAY_S && shiftOpenM(date.slice(0, 7));
 }
 const clashOf = (uidv, date, st, en, skip) => DB.shifts.find(s => s.id !== skip && s.uid === uidv && s.date === date && toMin(s.start) < toMin(en) && toMin(s.end) > toMin(st));
 function shiftModal(o) {
   const S = DB.settings.shift, s = o.id ? DB.shifts.find(x => x.id === o.id) : null;
-  if (s && !canTouchShift(s.uid, s.date)) return toast(shiftOpen() ? '這段班不能修改' : '登記已截止，需要異動請找秘書');
+  if (s && !canTouchShift(s.uid, s.date)) return toast(touchErr(s.date));
   const boss = can(ME, 'admin');
   const date = s ? s.date : o.date, who = s ? s.uid : (isStu(ME) ? ME.id : '');
   const days = monthDays(date.slice(0, 7)).filter(d => boss || d >= TODAY_S);
@@ -58,7 +73,7 @@ ACT.addShiftAt = el => {
 ACT.preset = el => { const f = el.closest('form'); f.start.value = el.dataset.s; f.end.value = el.dataset.e; };
 ACT.delShift = async el => {
   const s = DB.shifts.find(x => x.id === el.dataset.id); if (!s) return;
-  if (!canTouchShift(s.uid, s.date)) return toast('登記已截止，需要異動請找秘書');
+  if (!canTouchShift(s.uid, s.date)) return toast(touchErr(s.date));
   const mine = s.uid === ME.id;
   if (!(await askConfirm(`刪除${mine ? '' : ` ${esc(uName(s.uid))} 的`} ${mdw(s.date)} ${s.start}–${s.end} 這段班？`, '刪除'))) return;
   SYNC.drop('shifts', s.id);
@@ -68,7 +83,7 @@ FORMS.shiftEdit = f => {
   const id = f.id.value, who = f.uid.value, d = f.date.value, st = f.start.value, en = f.end.value;
   if (!who) return toast('請選擇學員');
   if (toMin(en) <= toMin(st)) return toast('結束時間要晚於開始時間');
-  if (!canTouchShift(who, d)) return toast(shiftOpen() ? '只能登記開放月份、今天以後的班' : '登記已截止，需要異動請找秘書');
+  if (!canTouchShift(who, d)) return toast(touchErr(d));
   const blocked = closedHit(d, st, en);
   if (blocked && !can(ME, 'admin')) return toast(`這段時間不開放排班：${closedLabel(blocked)}`);
   if (id) {
@@ -94,17 +109,12 @@ FORMS.shiftEdit = f => {
 V.shifts = () => {
   const S = DB.settings.shift;
   const shut = closedList();
-  const mk = UI.shM || S.month;
-  const open = mk === S.month && shiftOpen();
+  const mk = UI.shM || CUR_MONTH;
+  const open = shiftOpenM(mk);
   const mine = DB.shifts.filter(s => s.uid === ME.id && s.date.startsWith(mk)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   const tot = mine.reduce((t, s) => t + hrs(s), 0);
   const sel = UI.shDay && UI.shDay.startsWith(mk) ? UI.shDay : null;
-  /* 月份清單一定要含「下個月」。排班是往前排的 —— 十二月底的人要排的是
-     一月的班，只給「開放月份＋本月」的話，一月在學員眼裡根本不存在，
-     連「還沒開放」都看不出來，只會以為系統壞了。
-     能不能登記仍然只看 canTouchShift（學員＝開放月份、今天以後、截止前），
-     這裡放寬的只是看得到哪幾個月。 */
-  const months = [...new Set([S.month, CUR_MONTH, NEXT_MONTH])].sort();
+  const months = [CUR_MONTH, NEXT_MONTH];
   const cell = d => {
     const ms = mine.filter(s => s.date === d), others = new Set(DB.shifts.filter(s => s.date === d && s.uid !== ME.id).map(s => s.uid)).size;
     const dow = parseYmd(d).getDay();
@@ -113,13 +123,11 @@ V.shifts = () => {
   };
   const slotBtns = s => canTouchShift(ME.id, s.date) ? `<button class="btn sm ghost" data-act="editShift" data-id="${s.id}">修改</button><button class="btn sm ghost danger" data-act="delShift" data-id="${s.id}">刪除</button>` : '';
   let panel;
-  /* 「這個月只能查看」等於什麼都沒說 —— 使用者不知道是還沒開放、已經過去，
-     還是系統壞了。把現在開放的是哪個月、該找誰，直接寫在上面。 */
+  /* 「這個月只能查看」等於什麼都沒說 —— 使用者不知道是還沒開放、已經截止，
+     還是系統壞了。把截止在哪一天、該找誰，直接寫在上面。 */
   const whyShut = () => can(ME, 'admin')
-    ? `你是幹部，任何月份都可以代排。學員目前只能登記${mLabel(S.month)}；要開放${mLabel(mk)}，到「後台管理 → 排班設定」把開放登記的月份改成${mLabel(mk)}。`
-    : mk === S.month ? `${mLabel(mk)}登記已於 ${md(S.deadline)} 截止，需要異動請找秘書。`
-      : mk > S.month ? `${mLabel(mk)}還沒開放登記，目前開放的是${mLabel(S.month)}。這裡可以先看別人排了哪些班，要排${mLabel(mk)}的班請找秘書開放。`
-        : `${mLabel(mk)}只能查看，不能再修改。目前開放登記的是${mLabel(S.month)}。`;
+    ? `${mLabel(mk)}的登記已於 ${md(shiftCutoffDate())} 截止，學員改不動了。你是幹部，還是可以代排。`
+    : `${mLabel(mk)}的登記已於 ${md(shiftCutoffDate())} 截止，要異動請找秘書。這裡可以看別人排了哪些班。`;
   if (!sel) panel = `<div class="card"><b>${open ? '點日期來登記' : mLabel(mk)}</b><p class="mute" style="font-size:14px;margin-top:6px">${open ? '選一天，挑幾點到幾點來上班。可以一次套用到這個月每週的同一天；登記過的班可以再修改或刪除。' : whyShut()}</p></div>`;
   else {
     const ds = mine.filter(s => s.date === sel), dow = parseYmd(sel).getDay(), addable = canTouchShift(ME.id, sel);
@@ -134,8 +142,8 @@ V.shifts = () => {
      <div class="subh" style="margin-top:16px">這天其他人 <span class="mute">${new Set(who.map(s => s.uid)).size} 人</span></div>
      <div style="font-size:14px;margin-top:4px">${who.map(s => `<div class="slot"><span class="nw">${s.start}–${s.end}</span><span>${esc(uName(s.uid))}</span></div>`).join('') || '<span class="mute">目前沒有人</span>'}</div></div>`;
   }
-  return ph('排班登記', `${open ? `${mLabel(S.month)}開放登記中，${mdw(S.deadline)} 截止。` : ''}你在${mLabel(mk)}登記了 ${mine.length} 段，共 ${tot} 小時。`, `<a class="btn sm" href="#board">${ico('board')}看排班大總表</a>`)
-    + chips(months.map(m => [m, mLabel(m), m === S.month ? (shiftOpen() ? '開放登記' : '已截止') : m === CUR_MONTH ? '本月' : m === NEXT_MONTH ? '下個月' : '']), mk, 'shM')
+  return ph('排班登記', `本月與${mLabel(NEXT_MONTH)}都可以登記${nextMonthOpen() ? `，${mLabel(NEXT_MONTH)}的班 ${mdw(shiftCutoffDate())} 截止` : `（${mLabel(NEXT_MONTH)}已截止）`}。你在${mLabel(mk)}登記了 ${mine.length} 段，共 ${tot} 小時。`, `<a class="btn sm" href="#board">${ico('board')}看排班大總表</a>`)
+    + chips(months.map(m => [m, mLabel(m), m === CUR_MONTH ? '本月' : nextMonthOpen() ? '下個月・開放登記' : '下個月・已截止']), mk, 'shM')
     /* 先把排不進去的時段講清楚，比讓人按下去才跳錯誤好 */
     + (shut.length ? `<div class="robar" style="border-left-color:var(--hot)">🚫 <b>不開放排班的時段</b>：${shut.map(r => esc(closedLabel(r))).join('、')}</div>` : '')
     + `<div class="shl" style="margin-top:8px"><div>${monthGrid(mk, cell)}</div><div class="dayp">${panel}</div></div>`
@@ -200,33 +208,35 @@ function boardTable(B, forExport) {
   return `<table class="tbl board"><thead><tr><th>日期</th>${S.blocks.map(b => `<th>${b[0]}–${b[1]}</th>`).join('')}<th class="num">當天人數</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 V.board = () => {
-  const S = DB.settings.shift, staff = can(ME, 'board'), boss = can(ME, 'admin'), stu = isStu(ME);
-  const B = UI.bd || (UI.bd = { m: S.month, co: '', view: 'slot' });
-  const months = [...new Set([S.month, CUR_MONTH, NEXT_MONTH, ...DB.shifts.map(s => s.date.slice(0, 7))])].sort().reverse();
+  const staff = can(ME, 'board'), boss = can(ME, 'admin'), stu = isStu(ME);
+  const B = UI.bd || (UI.bd = { m: CUR_MONTH, co: '', view: 'slot' });
+  const months = [...new Set([CUR_MONTH, NEXT_MONTH, ...DB.shifts.map(s => s.date.slice(0, 7))])].sort().reverse();
   const { ss } = boardData(B);
   const ppl = new Set(ss.map(s => s.uid)), tot = ss.reduce((t, s) => t + hrs(s), 0);
   const eligible = studentsOf(B.co ? { cohort: B.co } : {}).filter(u => u.leaderId);
   const missing = eligible.filter(u => !ppl.has(u.id));
   const myS = stu ? DB.shifts.filter(s => s.uid === ME.id && s.date.startsWith(B.m)) : [];
-  const editable = B.m === S.month && shiftOpen();
+  const editable = shiftOpenM(B.m);
   let how = '';
-  if (stu) how = editable ? `點格子裡的「＋」登記；點紅底的自己可以修改時間或刪除。${md(S.deadline)} 截止後要異動請找秘書。` : B.m === S.month ? `${mLabel(B.m)}登記已截止，要異動請找秘書。` : '這個月只能查看。';
+  if (stu) how = editable
+    ? `點格子裡的「＋」登記；點紅底的自己可以修改時間或刪除。${B.m === NEXT_MONTH ? `${mLabel(B.m)}的班 ${md(shiftCutoffDate())} 截止，之後要異動請找秘書。` : '本月今天以後的班都可以自己調整。'}`
+    : B.m === NEXT_MONTH ? `${mLabel(B.m)}登記已於 ${md(shiftCutoffDate())} 截止，要異動請找秘書。` : '這個月只能查看。';
   else if (boss) how = '院長、秘書可以點任何人的名字修改或刪除，也可以用「＋」幫學員登記。';
-  return ph('排班大總表', `${mLabel(B.m)}・${B.co ? coName(B.co) : '全部梯次'}・已登記 ${ppl.size} 人、共 ${nf(tot)} 小時${B.m === S.month ? `・登記 ${md(S.deadline)} 截止` : ''}`, `<button class="btn sm pri" data-act="bdPng">${ico('img')}下載圖檔</button><button class="btn sm" data-act="bdPdf">${ico('doc')}下載 PDF</button>`)
+  return ph('排班大總表', `${mLabel(B.m)}・${B.co ? coName(B.co) : '全部梯次'}・已登記 ${ppl.size} 人、共 ${nf(tot)} 小時${B.m === NEXT_MONTH && nextMonthOpen() ? `・登記 ${md(shiftCutoffDate())} 截止` : ''}`, `<button class="btn sm pri" data-act="bdPng">${ico('img')}下載圖檔</button><button class="btn sm" data-act="bdPdf">${ico('doc')}下載 PDF</button>`)
     + (how ? `<div class="panel" style="margin-bottom:14px;font-size:14.5px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center">${stu ? `<b>你在${mLabel(B.m)}登記了 ${myS.length} 段、${myS.reduce((t, s) => t + hrs(s), 0)} 小時</b>` : ''}<span>${how}</span></div>` : '')
-    + `<div class="row" style="margin-bottom:12px"><select id="bdM" data-chg="bd" data-k="m" aria-label="月份">${months.map(m => opt(m, mLabel(m) + (m === S.month ? '（開放登記）' : ''), B.m)).join('')}</select>
+    + `<div class="row" style="margin-bottom:12px"><select id="bdM" data-chg="bd" data-k="m" aria-label="月份">${months.map(m => opt(m, mLabel(m) + (m === CUR_MONTH ? '（本月）' : m === NEXT_MONTH ? '（下個月）' : ''), B.m)).join('')}</select>
       <select id="bdCo" data-chg="bd" data-k="co" aria-label="梯次">${opt('', '全部梯次', B.co)}${DB.cohorts.map(c => opt(c.id, c.name, B.co)).join('')}</select></div>`
     + `<div class="tabs" role="tablist"><button class="${B.view === 'slot' ? 'on' : ''}" data-act="bdView" data-v="slot">依時段</button><button class="${B.view === 'person' ? 'on' : ''}" data-act="bdView" data-v="person">依人員</button></div>`
     + (B.view === 'slot' ? `<div class="legend" style="margin:-6px 0 10px"><span><i style="background:var(--h1)"></i>1–3 人</span><span><i style="background:var(--h2)"></i>4–6 人</span><span><i style="background:var(--h3)"></i>7 人以上</span>${stu ? '<span><i style="background:var(--band)"></i>你自己</span>' : ''}<span><i style="background:var(--redbg);border:1px solid var(--hot)"></i>不開放排班</span><span class="mute">括號是只上部分時段</span></div>` : '')
     + `<div class="scroll">${boardTable(B)}</div>`
-    + (staff && B.m === S.month ? `<h3 class="h3">還沒登記的學員 <span class="mute">${missing.length} 人</span></h3><div class="row">${missing.map(u => `<span class="tag">${esc(u.name)}・${esc(coName(u.cohort))}</span>`).join('') || '<span class="mute">全部都登記了</span>'}</div>${missing.length ? `<div style="margin-top:10px"><button class="btn sm" data-act="copyMissing">${ico('copy')}複製提醒名單</button></div>` : ''}` : '');
+    + (staff && (B.m === CUR_MONTH || B.m === NEXT_MONTH) ? `<h3 class="h3">還沒登記的學員 <span class="mute">${missing.length} 人</span></h3><div class="row">${missing.map(u => `<span class="tag">${esc(u.name)}・${esc(coName(u.cohort))}</span>`).join('') || '<span class="mute">全部都登記了</span>'}</div>${missing.length ? `<div style="margin-top:10px"><button class="btn sm" data-act="copyMissing">${ico('copy')}複製提醒名單</button></div>` : ''}` : '');
 };
 CHG.bd = el => { UI.bd[el.dataset.k] = el.value; render(); };
 ACT.bdView = el => { UI.bd.view = el.dataset.v; render(); };
 ACT.copyMissing = () => {
-  const S = DB.settings.shift, B = UI.bd, { ss } = boardData(B), ppl = new Set(ss.map(s => s.uid));
+  const B = UI.bd, { ss } = boardData(B), ppl = new Set(ss.map(s => s.uid));
   const miss = studentsOf(B.co ? { cohort: B.co } : {}).filter(u => u.leaderId && !ppl.has(u.id));
-  copyText(`提醒：${mLabel(S.month)}排班登記 ${mdw(S.deadline)} 截止，還沒登記的同學請盡快到系統「排班大總表」完成：\n${miss.map(u => u.name).join('、')}`);
+  copyText(`提醒：${mLabel(B.m)}排班登記${B.m === NEXT_MONTH && nextMonthOpen() ? ` ${mdw(shiftCutoffDate())} 截止` : ''}，還沒登記的同學請盡快到系統「排班大總表」完成：\n${miss.map(u => u.name).join('、')}`);
 };
 function bdNode() {
   const B = UI.bd, { ss } = boardData(B), ppl = new Set(ss.map(s => s.uid)), tot = ss.reduce((t, s) => t + hrs(s), 0);

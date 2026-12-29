@@ -354,7 +354,7 @@ function reindex() {
   IX = { u: new Map(DB.users.map(u => [u.id, u])), c: new Map(DB.cohorts.map(c => [c.id, c])), p: new Map(DB.posts.map(p => [p.id, p])), l: new Map(DB.listings.map(l => [l.id, l])), byUser: new Map() };
   for (const l of DB.listings) { if (!IX.byUser.has(l.uid)) IX.byUser.set(l.uid, []); IX.byUser.get(l.uid).push(l); }
 }
-/* ⚠️ settings.shift 一定要有值。首頁、排班、總表都直接讀 DB.settings.shift.month，
+/* ⚠️ settings.shift 一定要有值。首頁、排班、總表都直接讀 DB.settings.shift，
    少了它整個 render 會丟 TypeError —— 畫面換不掉，看起來就是「登入按了沒反應」。
    以前是示範資料順便建起來的，停掉示範資料之後就沒人建了，於是任何一台
    全新的裝置（或清過資料的手機）登入就當掉。真正的值等 pull 從雲端蓋過來。 */
@@ -362,8 +362,12 @@ function reindex() {
    migrate() 寫在它上面，用 const 的話順序一變就是 TDZ 錯誤。 */
 function DEFAULT_SHIFT() {
   return {
-    month: monthKey(new Date(TODAY.getFullYear(), TODAY.getMonth() + 1, 1)),
-    deadline: ymd(new Date(TODAY.getFullYear(), TODAY.getMonth() + 1, 0)),
+    /* 下個月班表的截止日，存「每月幾號」。
+       ⚠️ 2026-12-29。舊版存的是「開放登記的月份」＋一個固定的截止日期，
+          兩個都會過期，而且從建置那天起就沒有人進後台改過 —— 結果是
+          十二月底的學員只排得到十二月，一月連選都選不到。
+          改成每月滾動的規則，沒有人需要每個月去按一次。 */
+    cutoff: 31,
     blocks: [['09:00', '12:00'], ['12:00', '15:00'], ['15:00', '18:00'], ['18:00', '21:00']],
     from: '09:00', to: '21:00', closed: []
   };

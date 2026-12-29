@@ -576,8 +576,7 @@ FORMS.co = f => { const d = { name: f.name.value.trim(), start: f.start.value, e
 function adShift() {
   const S = DB.settings.shift;
   return `<form class="card" data-form="shiftSet" style="display:grid;gap:14px;max-width:720px"><div class="grid2">
-   <label class="f">開放登記的月份<input type="month" name="month" required value="${esc(S.month)}"></label>
-   <label class="f">登記截止日<input type="date" name="deadline" required value="${esc(S.deadline)}"></label>
+   <label class="f full">下個月班表截止日<span>每月幾號。學員隨時排得動本月（今天以後）；下個月的班過了這一天就定稿，只有院長與秘書能再異動。目前是每月 ${shiftCutoffDay()} 號，也就是本月的 ${md(shiftCutoffDate())}。</span><input type="number" name="cutoff" min="1" max="31" required value="${shiftCutoffDay()}"></label>
    <label class="f">最早可登記<select name="from">${timeOpts(S.from, '06:00', '23:00')}</select></label><label class="f">最晚可登記<select name="to">${timeOpts(S.to, '06:00', '23:30')}</select></label></div>
    <div><b style="font-size:14px">總表時段欄位</b><p class="mute" style="font-size:13.5px">排班大總表依這些時段分欄，學員登記時也會出現成快捷按鈕。</p>
    <div style="display:grid;gap:8px;margin-top:8px">${S.blocks.map((b, i) => `<div class="row" style="flex-wrap:nowrap"><select name="bs${i}" aria-label="時段 ${i + 1} 開始">${timeOpts(b[0], '06:00', '23:30')}</select><span>到</span><select name="be${i}" aria-label="時段 ${i + 1} 結束">${timeOpts(b[1], '06:00', '23:30')}</select><button type="button" class="btn sm ghost danger" data-act="delBlock" data-i="${i}">移除</button></div>`).join('')}</div>
@@ -589,7 +588,7 @@ function adShift() {
      <input type="date" name="cd${i}" aria-label="不開放 ${i + 1} 日期" value="${esc(r.date || '')}"${r.rep === 'date' ? '' : ' disabled'} style="min-width:9em">
      <select name="cs${i}" aria-label="不開放 ${i + 1} 開始">${timeOpts(r.s, '06:00', '23:30')}</select><span>到</span><select name="ce${i}" aria-label="不開放 ${i + 1} 結束">${timeOpts(r.e, '06:00', '23:30')}</select>
      <input name="cn${i}" aria-label="不開放 ${i + 1} 說明" value="${esc(r.note || '')}" placeholder="原因（例如：全員會議）" style="flex:1 1 10em">
-     <button type="button" class="btn sm ghost danger" data-act="delClosed" data-i="${i}">移除</button></div>`).join('') || '<p class="mute" style="font-size:14px">目前沒有限制，學員在開放月份裡的任何時段都排得進去。</p>'}</div>
+     <button type="button" class="btn sm ghost danger" data-act="delClosed" data-i="${i}">移除</button></div>`).join('') || '<p class="mute" style="font-size:14px">目前沒有限制，學員在開放的月份裡任何時段都排得進去。</p>'}</div>
    <button type="button" class="btn sm" style="margin-top:8px" data-act="addClosed">＋ 新增不開放時段</button></div>
 
    <div><button class="btn pri">儲存設定</button></div></form>`;
@@ -628,7 +627,7 @@ FORMS.shiftSet = f => {
   const bl = readBlocks(f).filter(b => toMin(b[1]) > toMin(b[0])).sort((a, b) => toMin(a[0]) - toMin(b[0]));
   if (!bl.length) return toast('時段的結束時間要晚於開始時間');
   const cl = readClosed(f).filter(r => toMin(r.e) > toMin(r.s) && (r.rep !== 'date' || r.date));
-  Object.assign(DB.settings.shift, { month: f.month.value, deadline: f.deadline.value, from: f.from.value, to: f.to.value, blocks: bl, closed: cl });
+  Object.assign(DB.settings.shift, { cutoff: Math.min(31, Math.max(1, Number(f.cutoff.value) || 31)), from: f.from.value, to: f.to.value, blocks: bl, closed: cl });
   UI.bd = null; UI.shM = null; save(); render(); toast('排班設定已儲存');
 };
 /* ---- 考核 ----
